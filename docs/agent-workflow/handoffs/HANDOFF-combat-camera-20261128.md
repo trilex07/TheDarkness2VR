@@ -59,3 +59,30 @@ native no-shake and event paths. Explicit configuration values still apply.
   `AA85038F50E57BCE4792D5780DE35EBEEDACC66E90CA6FE42663C0E8ADA5C39A`
 - `fixed-axes-damage-camera-timeline.json`
   `3D224E62D081724453F8B0FE55708A23F0D7A0FF1B536AE0E9AEDD801E7C8582`
+
+## Integrated release build recheck
+
+Source `26942d91`, x86 release build
+`build/combat-final-20261128/d3d9.dll`. SHA-256
+`55BB00D09AD16D11752DF0178A17B10330FDF5135C9B03C3E9BCB4199106C833`.
+The exact DLL ran on the private crane checkpoint without a recovery
+fixture in `chapter-private-combat-final`, PID 3352. The simulator accepted
+the charged right-hand shot at 80 ms and both 100 ms health-loss pulses.
+The isolated right shot collected 315 samples at one position with one
+rotation basis. The left interval overlapped native damage from 200 to
+155 and maintained one rotation basis. The earlier separated left shot
+and body displacement measurements cover those events independently.
+
+The same build selected the measured stroke for a no-target cylinder and
+applied native speed 100 with velocity (84.630, 29.365, -44.447).
+A follow-up grip during the hostile wave did not attach a prop. This run
+closed normally, restored private lab files and released the lease.
+
+- `combat-final-witness.log`
+  `BC35D5425302791A9164A2691CA08533D3F5010B18D1A77EEF5FB3260956252E`
+- `final-right-camera-timeline.json`
+  `5D95D0CE7B7E45CA3E2DCDA1B47C59469BA4B334E9338521B08B167698481606`
+- `final-left-camera-timeline.json`
+  `8773AF99EB1BB8DD5793DB48CB66BB29FADF55E2581A2BE0D4CA70405F64C889`
+- `final-free-stroke-stroke.json`
+  `93E5E127F41FC06E153E884700CB6A028AFDD801A01C49C1AAA0024B11235E22`
