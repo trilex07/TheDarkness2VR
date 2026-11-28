@@ -4845,12 +4845,12 @@ static void PublishAdaptiveTriggers(const XINPUT_GAMEPAD* gp, bool focused) {
     static WeaponLatch latch[2]{};
     static ULONGLONG fireSince[2]{};
     static std::uint32_t seenShot[2]{};
-    static ULONGLONG shotUntil[2]{};
+    static ULONGLONG shotAt[2]{};
     static unsigned epoch=0;
     if(epoch!=g_hapticEpoch) {
         epoch=g_hapticEpoch;
         for(unsigned hand=0;hand<2;++hand) {
-            shotUntil[hand]=0;seenShot[hand]=shotSerial[hand].load(std::memory_order_acquire);
+            shotAt[hand]=0;seenShot[hand]=shotSerial[hand].load(std::memory_order_acquire);
         }
     }
     static ULONGLONG reloadUntil = 0;
@@ -4888,7 +4888,7 @@ static void PublishAdaptiveTriggers(const XINPUT_GAMEPAD* gp, bool focused) {
     wasHolding = holding;
     if(!gates.openXrFocused || !gates.gameplayActive) {
         xSince=eatUntil=impaleUntil=throwUntil=reloadUntil=0;
-        fireSince[0]=fireSince[1]=shotUntil[0]=shotUntil[1]=0;
+        fireSince[0]=fireSince[1]=shotAt[0]=shotAt[1]=0;
     }
     d2vr::psvr2::TentacleCue cues[2]{};
     if (gates.openXrFocused && gates.gameplayActive) {
@@ -4909,8 +4909,8 @@ static void PublishAdaptiveTriggers(const XINPUT_GAMEPAD* gp, bool focused) {
         const bool nativeShots=(shotOwnedMask&(1u<<(1-hand)))!=0;
         const auto serial=shotSerial[hand].load(std::memory_order_acquire);
         const bool newShot=serial!=seenShot[hand];seenShot[hand]=serial;
-        if(!active)shotUntil[hand]=0;
-        else if(nativeShots && newShot)shotUntil[hand]=now+60;
+        if(!active || !nativeShots)shotAt[hand]=0;
+        else if(newShot)shotAt[hand]=now;
         if (loggedKind[hand] != static_cast<unsigned char>(kinds[hand])) {
             loggedKind[hand] = static_cast<unsigned char>(kinds[hand]);
             Log("[PSVR2] %s firearm=%s", hand ? "right" : "left", firearmName(kinds[hand]));
@@ -4926,7 +4926,11 @@ static void PublishAdaptiveTriggers(const XINPUT_GAMEPAD* gp, bool focused) {
         else if (!fireSince[hand]) fireSince[hand] = now ? now : 1;
         const auto held = fireSince[hand] ? now - fireSince[hand] : 0;
         const bool handReloading=reloading || now<g_gestures.reloadUntilByHand[hand] || now<g_gestures.doubleShakeUntilByHand[hand];
-        const bool vibratingShot=nativeShots ? now<shotUntil[hand] : pulled;
+        const auto shot=weaponHaptic(kinds[hand],true,0);
+        const auto shotAge=now-shotAt[hand];
+        const bool vibratingShot=nativeShots
+            ? shotAt[hand] && shotAge<(shot.durationNanoseconds+999999)/1000000
+            : pulled;
         GripHaptic haptic = tentacleHaptic(cues[hand]);
         static ULONGLONG stickTurnUntil=0;
         if(gp && std::abs(int(gp->sThumbRX))>9000)stickTurnUntil=now+350; // stick turns never rumble
@@ -4940,7 +4944,7 @@ static void PublishAdaptiveTriggers(const XINPUT_GAMEPAD* gp, bool focused) {
         if(damage)
             haptic = combineGripHaptic(haptic, GripHaptic{0.65f,80.f,100000000ull});
         if (active && vibratingShot && (nativeShots || !handReloading))
-            haptic = combineGripHaptic(haptic, weaponHaptic(kinds[hand], true, nativeShots?0:held));
+            haptic = combineGripHaptic(haptic, nativeShots ? shot : weaponHaptic(kinds[hand],true,held));
         // Each confirmed shot, damage pulse or tentacle cue can renew its own haptic.
         const std::uint64_t identity=(std::uint64_t(std::uint32_t(nativeShots?serial:fireSince[hand]))<<8)
             | static_cast<unsigned char>(cues[hand]) | ((damage ? damageUntil : 0)<<40);
@@ -4958,7 +4962,7 @@ static void PublishAdaptiveTriggers(const XINPUT_GAMEPAD* gp, bool focused) {
         }
         HandInput input{};
         input.firearm = kinds[hand];
-        input.fireDown = nativeShots ? pulled && now<shotUntil[hand] : pulled;
+        input.fireDown = nativeShots ? pulled && shotAt[hand] && shotAge<60 : pulled;
         input.fireHeldMilliseconds = nativeShots ? 0 : held;
         input.reloading = handReloading;
         input.tentacle = cues[hand];

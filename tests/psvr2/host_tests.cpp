@@ -124,5 +124,13 @@ int main(){
     CHECK(!g_gripHapticOn[0] && !g_gripHapticOn[1]);
     damageUntil=clockMs+100;PublishAdaptiveTriggers(&pad,true);
     CHECK(applies[0]==beforeLeft+2 && applies[1]==beforeRight+3);
+    clockMs+=110;PublishAdaptiveTriggers(&pad,true);
+    sample.firearm[0]=static_cast<unsigned char>(Firearm::Charged);
+    noteShot(1);PublishAdaptiveTriggers(&pad,true);
+    const auto charge=applies[1],beforeChargeStop=stops[1];
+    clockMs+=61;PublishAdaptiveTriggers(&pad,true);
+    CHECK(applies[1]==charge && g_gripHapticOn[1] && stops[1]==beforeChargeStop);
+    clockMs+=19;PublishAdaptiveTriggers(&pad,true);
+    CHECK(!g_gripHapticOn[1] && stops[1]==beforeChargeStop);
     printf("PASS actual haptic host: %u checks; independent shots, dedupe, pause, focus, disconnect, settings, disable, retry\n",checks);
 }
