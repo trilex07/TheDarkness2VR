@@ -174,3 +174,13 @@ Steam files, save and global XR registration passed the restoration check.
   `FE94229A79471006F8092124811F1A52577F11A683502CCAC5A1D628F3CCDAAF`
 - Diagnostic `live-target-witness.log`
   `B579A60C4DAF9426DBCC2FEBC7583980AC1999EECF9656AAAA2910CB7F3DA66E`
+
+### Installer publication
+
+Trilex Mod Installer 1.1.5 catalog 1.1.33 now serves this exact runtime.
+The public VR core and full installer were downloaded and hash-verified.
+The actual installer core upgraded a private copy using both signed
+catalogs and preserved byte-identical custom settings in both Darkness II
+INIs. The Steam installation retains the previous accepted binary.
+
+[Published installer](https://github.com/trilex07/TrilexModInstaller/releases/download/installer-1.1.5/Trilex-Mod-Installer-1.1.5-Darkness2-VR-20261128-win-x64.zip)
