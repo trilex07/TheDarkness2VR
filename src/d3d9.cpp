@@ -85,8 +85,8 @@ static bool g_protectedHeadTracking=false; // OFF; GPU view only, native visibil
 static bool g_cameraAnimStabilize=false; // Diagnostics/CameraAnimStabilize, default OFF
 static bool g_cameraShakeRumble=true; // Diagnostics/CameraShakeRumble (default ON with the stabilizer)
 static bool g_cameraShakeSourceSuppress=false; // Diagnostics/CameraShakeSourceSuppress, default OFF
-static bool g_cameraNativeNoShake=false; // Diagnostics/CameraNativeNoShake, default OFF
-static bool g_cameraEventRumble=false; // Diagnostics/CameraEventRumble, default OFF; native impact/environment only
+static bool g_cameraNativeNoShake=false; // Diagnostics/CameraNativeNoShake
+static bool g_cameraEventRumble=false; // Diagnostics/CameraEventRumble
 #ifdef D2VR_MATCHED_CAPTURE
 #include "capture_present_witness.h"
 #include "diagnostic_present_patch.h"
@@ -750,10 +750,16 @@ void LoadConfig() {
     g_cameraAnimStabilize=GetPrivateProfileIntA("Diagnostics","CameraAnimStabilize",0,".\\Darkness2VR-diagnostic.ini")!=0;
     g_cameraShakeRumble=GetPrivateProfileIntA("Diagnostics","CameraShakeRumble",1,".\\Darkness2VR-diagnostic.ini")!=0;
     g_cameraShakeSourceSuppress=GetPrivateProfileIntA("Diagnostics","CameraShakeSourceSuppress",0,".\\Darkness2VR-diagnostic.ini")!=0;
-    g_cameraNativeNoShake=GetPrivateProfileIntA("Diagnostics","CameraNativeNoShake",0,".\\Darkness2VR-diagnostic.ini")!=0;
+    const int nativeCameraDefault=
+#ifdef D2VR_MATCHED_CAPTURE
+        1;
+#else
+        0;
+#endif
+    g_cameraNativeNoShake=GetPrivateProfileIntA("Diagnostics","CameraNativeNoShake",nativeCameraDefault,".\\Darkness2VR-diagnostic.ini")!=0;
     Log("[CameraNativeNoShake] requested=%d; selected native FP composition, private code/table only",int(g_cameraNativeNoShake));
-    g_cameraEventRumble=GetPrivateProfileIntA("Diagnostics","CameraEventRumble",0,".\\Darkness2VR-diagnostic.ini")!=0;
-    Log("[CameraEventRumble] requested=%d; read-only selected producer impact/environment output; no locomotion residual",int(g_cameraEventRumble));
+    g_cameraEventRumble=GetPrivateProfileIntA("Diagnostics","CameraEventRumble",nativeCameraDefault,".\\Darkness2VR-diagnostic.ini")!=0;
+    Log("[CameraEventRumble] requested=%d; selected health loss pulses and native environment output",int(g_cameraEventRumble));
     Log("[CameraShakeSource] requested=%d; heap-only native shake removal on all 00FDF170 owners",int(g_cameraShakeSourceSuppress));
     Log("[ShotgunCandidate] requested=%d; model and final pellet ray share right aim after first admitted shot; left squeeze near fore-end supports stock hand pose",int(g_shotgunCandidate));
     Log("[CameraShakeTrace] requested=%d; selected camera and avatar matrices read only for first 30 gameplay seconds",int(g_cameraShakeTrace));
@@ -4916,7 +4922,6 @@ static void PublishAdaptiveTriggers(const XINPUT_GAMEPAD* gp, bool focused) {
                     tentacleCueName(cues[hand]));
         }
         const bool pulled = active && analog[hand] >= 64;
-        if(!pulled)shotUntil[hand]=0;
         if (!pulled) fireSince[hand] = 0;
         else if (!fireSince[hand]) fireSince[hand] = now ? now : 1;
         const auto held = fireSince[hand] ? now - fireSince[hand] : 0;
@@ -4930,10 +4935,15 @@ static void PublishAdaptiveTriggers(const XINPUT_GAMEPAD* gp, bool focused) {
         const float shakeRumble=active ? (g_cameraEventRumble ? SelectedCameraEventRumble():legacyShake) : 0.f;
         if(shakeRumble>0.05f)
             haptic = combineGripHaptic(haptic, GripHaptic{0.15f+0.6f*shakeRumble,80.f,100000000ull});
-        if (active && vibratingShot && !handReloading)
+        const auto damageUntil=active ? SelectedCameraDamageRumbleUntil() : 0;
+        const bool damage=now<damageUntil;
+        if(damage)
+            haptic = combineGripHaptic(haptic, GripHaptic{0.65f,80.f,100000000ull});
+        if (active && vibratingShot && (nativeShots || !handReloading))
             haptic = combineGripHaptic(haptic, weaponHaptic(kinds[hand], true, nativeShots?0:held));
-        const auto identity=(static_cast<std::uint64_t>(nativeShots?serial:fireSince[hand])<<8)
-            | static_cast<unsigned char>(cues[hand]);
+        // Each confirmed shot, damage pulse or tentacle cue can renew its own haptic.
+        const std::uint64_t identity=(std::uint64_t(std::uint32_t(nativeShots?serial:fireSince[hand]))<<8)
+            | static_cast<unsigned char>(cues[hand]) | ((damage ? damageUntil : 0)<<40);
         const bool continuous=(shakeRumble>0.05f) || (!nativeShots && pulled &&
             (kinds[hand]==Firearm::Automatic || kinds[hand]==Firearm::Smg || kinds[hand]==Firearm::Rifle));
         ApplyGripHaptic(hand, active ? haptic : GripHaptic{},identity,continuous);
@@ -4948,7 +4958,7 @@ static void PublishAdaptiveTriggers(const XINPUT_GAMEPAD* gp, bool focused) {
         }
         HandInput input{};
         input.firearm = kinds[hand];
-        input.fireDown = nativeShots ? now<shotUntil[hand] : pulled;
+        input.fireDown = nativeShots ? pulled && now<shotUntil[hand] : pulled;
         input.fireHeldMilliseconds = nativeShots ? 0 : held;
         input.reloading = handReloading;
         input.tentacle = cues[hand];

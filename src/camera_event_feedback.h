@@ -23,16 +23,29 @@ struct Sample {
     float impactPosition[3]{},impactRotation[3]{};
     float environmentalPosition[3]{},environmentalRotation[3]{};
 };
-inline float Amount(const Sample& sample) {
+inline float Amount(const Sample& sample,bool includeImpact=true) {
     float magnitude=0;
-    for(const auto* vector:{sample.impactPosition,sample.impactRotation,
-                           sample.environmentalPosition,sample.environmentalRotation})
+    const float* vectors[]={sample.environmentalPosition,sample.environmentalRotation,
+                           sample.impactPosition,sample.impactRotation};
+    for(unsigned channel=0;channel<(includeImpact?4u:2u);++channel)
         for(unsigned i=0;i<3;++i) {
-            if(!std::isfinite(vector[i]))return 0;
-            magnitude=(std::max)(magnitude,std::fabs(vector[i]));
+            const float value=vectors[channel][i];
+            if(!std::isfinite(value))return 0;
+            magnitude=(std::max)(magnitude,std::fabs(value));
         }
     // Recorded paused residue is ~0.00012. Walking noise lives in +8C0
     // and is deliberately absent from Sample. Haptic scaling is a candidate.
     return std::clamp((magnitude-.01f)/.75f,0.f,1.f);
 }
+struct DamagePulse {
+    std::uint32_t avatar=0,health=0;
+    std::uint64_t until=0;
+    void Observe(std::uint32_t currentAvatar,std::uint32_t currentHealth,std::uint64_t now) {
+        if(!currentAvatar || currentHealth>10000){*this={};return;}
+        if(currentAvatar!=avatar)until=0;
+        else if(currentHealth<health)until=now+100;
+        avatar=currentAvatar;
+        health=currentHealth;
+    }
+};
 }

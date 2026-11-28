@@ -27,10 +27,20 @@ int main(int argc,char** argv) {
     Sample s{};Check(Amount(s)==0);
     s.impactPosition[0]=.00012f;Check(Amount(s)==0); // captured paused residue
     s.impactPosition[0]=.8f;Check(Amount(s)>.99f);
+    Check(Amount(s,false)==0); // a retained impact does not renew environmental rumble
     s={};s.environmentalPosition[1]=.4f;Check(Amount(s)>.5f);
     s={};s.environmentalRotation[0]=1.196f;Check(Amount(s)==1);
     s.impactPosition[2]=std::numeric_limits<float>::quiet_NaN();Check(Amount(s)==0);
     s={};s.impactRotation[0]=std::numeric_limits<float>::infinity();Check(Amount(s)==0);
+    DamagePulse damage;
+    damage.Observe(0x50000,100,10);Check(!damage.until);
+    damage.Observe(0x50000,92,20);Check(damage.until==120);
+    damage.Observe(0x50000,92,30);Check(damage.until==120);
+    damage.Observe(0x50000,95,50);Check(damage.until==120);
+    damage.Observe(0x50000,88,80);Check(damage.until==180);
+    damage.Observe(0x60000,80,90);Check(!damage.until);
+    damage.Observe(0x60000,0,100);Check(damage.until==200);
+    damage.Observe(0x60000,0xffffffff,110);Check(!damage.until && !damage.avatar);
     if(argc==2) {
         std::ifstream input(argv[1]);Check(bool(input));std::string line;unsigned rows=0,quiet=0,train=0,impact=0;
         while(std::getline(input,line)) {

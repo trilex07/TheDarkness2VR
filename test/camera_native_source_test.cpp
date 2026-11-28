@@ -6,12 +6,14 @@
 #include <cstdio>
 #include "native_view_instance.h"
 static bool g_cameraNativeNoShake=true;
+static bool g_cameraEventRumble=false,g_cameraShakeSourceSuppress=false;
 static d2vr_native_image::Guard g_nativeImageGuard;
 static void Log(const char*,...){}
 // Native recenter leveling (native_camera_level.inl) has its own gates; no pending request here.
 static void ApplyNativeCameraLevel(DWORD){}
 #include "camera_native_no_shake.inl"
-alignas(16) static BYTE owner[0x1400],avatar[16],controller[0x80];
+#include "camera_shake_source.inl"
+alignas(16) static BYTE owner[0x1400],avatar[0x544],controller[0x80];
 static DWORD controllerRef[3],avatarRef[3],cameraRef[3];
 static unsigned originals=0,compositions=0;
 static bool raiseInCompose=false;
@@ -44,6 +46,7 @@ static void __fastcall Owned(void* self,void*,void* ref) {
 }
 static void Setup() {
     std::memset(owner,0,sizeof(owner));std::memset(controller,0,sizeof(controller));
+    std::memset(avatar,0,sizeof(avatar));
     *reinterpret_cast<DWORD*>(owner)=0xfdf170;
     *reinterpret_cast<DWORD*>(avatar)=0x1001630;
     *reinterpret_cast<DWORD*>(controller)=0xfe3ee8;
@@ -69,7 +72,28 @@ static bool ExceptionRestores() {
     __except(GetExceptionCode()==0xE0001234?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH){return true;}
     return false;
 }
+static bool ScannerFinds(const DWORD* address) {
+    CameraShakeSourceScan(nullptr);
+    const auto candidate=DWORD(reinterpret_cast<uintptr_t>(address));
+    return std::find(g_cameraShakeSource.owners,
+        g_cameraShakeSource.owners+g_cameraShakeSource.count,candidate)!=
+        g_cameraShakeSource.owners+g_cameraShakeSource.count;
+}
+static void CandidateAcrossAllocationBoundary() {
+    SYSTEM_INFO system{};GetSystemInfo(&system);
+    const auto page=system.dwPageSize;
+    auto region=static_cast<BYTE*>(VirtualAlloc(nullptr,2*page,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+    assert(region && page>=0x1000);
+    auto candidate=reinterpret_cast<DWORD*>(region+page-16);
+    *candidate=0xfdf170;
+    DWORD old=0;assert(VirtualProtect(region+page,page,PAGE_READONLY,&old));
+    assert(ScannerFinds(candidate));
+    assert(VirtualProtect(region+page,page,PAGE_NOACCESS,&old));
+    assert(!ScannerFinds(candidate));
+    assert(VirtualFree(region,0,MEM_RELEASE));
+}
 int main() {
+    CandidateAcrossAllocationBoundary();
     g_cameraSourceOriginalDispatch=reinterpret_cast<CameraSourceDispatch>(Original);
     g_cameraSourceOwnedDispatch=reinterpret_cast<CameraSourceDispatch>(Owned);
     g_cameraSourceOwnedCompose=reinterpret_cast<CameraSourceCompose>(Compose);
@@ -89,7 +113,8 @@ int main() {
     }
     Setup();*reinterpret_cast<DWORD*>(controller)=0;CameraSourceDispatchBridge(owner,nullptr,cameraRef);
     Setup();g_cameraSourceAvatar.store(0);CameraSourceDispatchBridge(owner,nullptr,cameraRef);
-    assert(originals==6 && compositions==10001);
+    Setup();*reinterpret_cast<DWORD*>(avatar+0x540)=6;CameraSourceDispatchBridge(owner,nullptr,cameraRef);
+    assert(originals==7 && compositions==10001);
     Setup();raiseInCompose=true;assert(ExceptionRestores());CheckRestored();
     DWORD flags=0,a=0,c=0;
     __asm {
@@ -102,5 +127,5 @@ int main() {
         pop flags
     }
     assert(a==0x11223344 && c==0x55667788 && (flags&0x8d5)==0x44);
-    puts("PASS native source bridge: 10000 x86 calls, reference ownership/stack ABI, restoration including SEH, alternate-camera refusal, raw haptics, compare flags");
+    puts("PASS native source bridge: 10000 x86 calls, split allocation, reference ownership/stack ABI, SEH restore, alternate-camera and ladder bypass, raw haptics, compare flags");
 }

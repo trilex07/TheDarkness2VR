@@ -40,11 +40,18 @@ XrResult XRAPI_CALL xrStopHapticFeedback(XrSession,const XrHapticActionInfo* i) 
     ++stops[i->subactionPath==1?0:1];return stopResult;
 }
 static bool g_adaptiveTriggers=true,g_in3DGameplayMode=true,g_tentacleBridge=true;
+static bool g_cameraEventRumble=false;
+static ULONGLONG damageUntil=0;
+static float CameraShakeRumbleAmount(){return 0;}
+static float CameraShakeImpulseRumble(){return 0;}
+static float SelectedCameraEventRumble(){return 0;}
+static ULONGLONG SelectedCameraDamageRumbleUntil(){return damageUntil;}
+static bool MenuConfirmActive(){return false;}
 static struct{bool paused=false;}g_protectedLeftTentacle,g_protectedRightTentacle;
 static struct{bool open=false;bool Open()const{return open;}}g_vrSettings;
 static struct{bool aimValid=true,gripValid=true;struct{d2vr_input::Vec3 velocity{};}motion;}g_hands[2];
 static d2vr_input::Tentacles g_tentacles;
-static struct{ULONGLONG reloadUntil=0,reloadUntilByHand[2]{};bool grabbed=false;}g_gestures;
+static struct{ULONGLONG reloadUntil=0,reloadUntilByHand[2]{},doubleShakeUntilByHand[2]{};bool grabbed=false;}g_gestures;
 struct NativeGameplaySample{unsigned char firearm[2]{1,1},demonHold=0,shotOwnedMask=3;};
 static NativeGameplaySample sample;
 static bool CopyNativeGameplay(NativeGameplaySample& out){out=sample;return true;}
@@ -102,5 +109,20 @@ int main(){
     CHECK(stops[1]==failedStop);
     clockMs+=10;stopResult=XR_SUCCESS;StopGripHaptics();
     CHECK(stops[1]==failedStop+1 && !g_gripHapticOn[1]);
+    pad={};PublishAdaptiveTriggers(&pad,true);
+    const auto beforeLeft=applies[0],beforeRight=applies[1];
+    noteShot(1);PublishAdaptiveTriggers(&pad,true); // fire event arrived after trigger release
+    CHECK(applies[0]==beforeLeft && applies[1]==beforeRight+1);
+    PublishAdaptiveTriggers(&pad,true);CHECK(applies[1]==beforeRight+1);
+    clockMs+=100;PublishAdaptiveTriggers(&pad,true);CHECK(!g_gripHapticOn[1]);
+    g_cameraEventRumble=true;damageUntil=clockMs+100;
+    PublishAdaptiveTriggers(&pad,true);
+    CHECK(applies[0]==beforeLeft+1 && applies[1]==beforeRight+2);
+    for(unsigned i=0;i<90;++i){++clockMs;PublishAdaptiveTriggers(&pad,true);}
+    CHECK(applies[0]==beforeLeft+1 && applies[1]==beforeRight+2);
+    clockMs+=10;PublishAdaptiveTriggers(&pad,true);
+    CHECK(!g_gripHapticOn[0] && !g_gripHapticOn[1]);
+    damageUntil=clockMs+100;PublishAdaptiveTriggers(&pad,true);
+    CHECK(applies[0]==beforeLeft+2 && applies[1]==beforeRight+3);
     printf("PASS actual haptic host: %u checks; independent shots, dedupe, pause, focus, disconnect, settings, disable, retry\n",checks);
 }

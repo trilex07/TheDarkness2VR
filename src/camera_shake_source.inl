@@ -25,6 +25,19 @@ static CameraShakeSourceState g_cameraShakeSource;
 static volatile LONG g_cameraShakeImpulseMilli=0,g_cameraShakeImpulseTick=0;
 static volatile LONG g_cameraEventRumbleMilli=0;
 static std::atomic<ULONGLONG> g_cameraEventRumbleTick{0};
+static std::atomic<ULONGLONG> g_cameraDamageRumbleUntil{0};
+
+static bool ReadableCameraShakeCandidate(const DWORD* address) {
+    __try {
+        const auto owner=reinterpret_cast<const BYTE*>(address);
+        for(unsigned block:{0x8C0u,0x910u,0x960u,0xCA0u})
+            for(unsigned field:{0x10u,0x14u,0x18u,0x24u}) {
+                const float value=*reinterpret_cast<const float*>(owner+block+field);
+                if(!std::isfinite(value) || std::fabs(value)>100.f)return false;
+            }
+        return true;
+    } __except(EXCEPTION_EXECUTE_HANDLER) {return false;}
+}
 
 static DWORD WINAPI CameraShakeSourceScan(void*) {
     DWORD found[16]{};unsigned count=0;
@@ -37,17 +50,12 @@ static DWORD WINAPI CameraShakeSourceScan(void*) {
         if(mbi.State==MEM_COMMIT && mbi.Type==MEM_PRIVATE && (mbi.Protect&(PAGE_READWRITE|PAGE_EXECUTE_READWRITE)) &&
            !(mbi.Protect&(PAGE_GUARD|PAGE_NOACCESS)) && !(base<=image && image<end)) {
             __try {
-                for(auto p=reinterpret_cast<const DWORD*>(base);reinterpret_cast<uintptr_t>(p)+0x1300<=end && count<16;++p)
-                    if(IsCameraSourceTable(*p)) {
-                        const auto o=reinterpret_cast<const BYTE*>(p);
-                        bool ok=true;
-                        for(unsigned b: {0x8C0u,0x910u,0x960u,0xCA0u})
-                            for(unsigned f: {0x10u,0x14u,0x18u,0x24u}) {
-                                const float v=*reinterpret_cast<const float*>(o+b+f);
-                                if(!std::isfinite(v) || std::fabs(v)>100.f)ok=false;
-                            }
-                        if(ok)found[count++]=DWORD(reinterpret_cast<uintptr_t>(p));
-                    }
+                // The live object can span adjacent committed virtual-memory
+                // regions. Bound the table read here and fault-check only the
+                // known fields of each matching object.
+                for(auto p=reinterpret_cast<const DWORD*>(base);reinterpret_cast<uintptr_t>(p)+sizeof(*p)<=end && count<16;++p)
+                    if(IsCameraSourceTable(*p) && ReadableCameraShakeCandidate(p))
+                        found[count++]=DWORD(reinterpret_cast<uintptr_t>(p));
             } __except(EXCEPTION_EXECUTE_HANDLER){}
         }
         address=end;
@@ -71,11 +79,36 @@ static void RequestCameraShakeSourceScan() {
     }
 }
 
+#ifdef D2VR_MATCHED_CAPTURE
+static void ObserveCameraDamage(DWORD avatar,ULONGLONG now) {
+    if(!g_cameraEventRumble || !g_nativeImageGuard.enabled)return;
+    // Selected native avatar's GetHealth at 9120D0 is a seven-byte leaf
+    // that reads +4C0. An unchanged impact transform can remain latched
+    // after camera composition has been disabled.
+    static const bool healthLayout=d2vr_native_clone::MatchesDigest(reinterpret_cast<void*>(0x9120D0),7,
+        "09093cca6ab0de7fedcc3d2040ccd1a805e6466f595d9519e5aaa3592f051493");
+    static d2vr_camera_event::DamagePulse damage;
+    uint32_t table=0,health=0;
+    const bool haveHealth=healthLayout && CameraSourceRead(0x1001630+0x14C,table) &&
+        table==0x9120D0 && avatar>=0x10000 && avatar<0x7ffff000 &&
+        CameraSourceRead(avatar,table) && table==0x1001630 && CameraSourceRead(avatar+0x4C0,health);
+    const auto previous=damage.until;
+    const auto oldHealth=damage.health;
+    damage.Observe(haveHealth?avatar:0,health,now);
+    if(damage.until!=previous) {
+        g_cameraDamageRumbleUntil.store(damage.until,std::memory_order_release);
+        if(damage.until)Log("[CameraDamageRumble] avatar=%08lX health=%u->%u duration=100ms event=%llu",
+            avatar,oldHealth,damage.health,damage.until);
+    }
+}
+#endif
 // Selected-player observer. The memory search finds candidates; the verified
 // back-reference admits ONE owner. Optional source hook publishes only on that owner.
 static void ObserveSelectedCameraEvent(DWORD avatar) {
 #ifdef D2VR_MATCHED_CAPTURE
     if(!g_cameraEventRumble && !g_cameraNativeNoShake)return;
+    const auto now=GetTickCount64();
+    ObserveCameraDamage(avatar,now);
     DWORD owners[16]{};unsigned count=0;
     auto& st=g_cameraShakeSource;
     AcquireSRWLockShared(&st.lock);
@@ -95,8 +128,7 @@ static void ObserveSelectedCameraEvent(DWORD avatar) {
         } __except(EXCEPTION_EXECUTE_HANDLER){}
     }
     if(matched==1 && g_cameraNativeNoShake)PrepareCameraNativeNoShake(selected,avatar);
-    const float amount=matched==1?d2vr_camera_event::Amount(sample):0.f;
-    const auto now=GetTickCount64();
+    const float amount=matched==1?d2vr_camera_event::Amount(sample,false):0.f;
     // A verified live producer needs no periodic whole-process rescan. Refresh
     // only on initial discovery or after its avatar/type back-reference fails.
     if(matched!=1) {
@@ -121,6 +153,9 @@ static float SelectedCameraEventRumble() {
     const auto tick=g_cameraEventRumbleTick.load(std::memory_order_acquire);
     if(!tick || GetTickCount64()-tick>150)return 0;
     return float(InterlockedCompareExchange(&g_cameraEventRumbleMilli,0,0))*.001f;
+}
+static ULONGLONG SelectedCameraDamageRumbleUntil() {
+    return g_cameraEventRumble?g_cameraDamageRumbleUntil.load(std::memory_order_acquire):0;
 }
 
 // Render thread, selected-owner path, once per frame.
