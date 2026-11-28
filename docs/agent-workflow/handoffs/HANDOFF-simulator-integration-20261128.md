@@ -114,3 +114,28 @@ Combined grab/fog/ladder build `ED168075` loaded the copied warehouse alley
 and reached the chain-link barrier at (116.957, -3.250, -20.500). That route
 did not reach the ladder. The separate proven ladder run still applies to
 the exact same ladder implementation.
+
+### Integrated hostile retry
+
+The release DLL `55BB00D09AD16D11752DF0178A17B10330FDF5135C9B03C3E9BCB4199106C833`
+was exercised in the private `chapter-private-throw-proof` case, PID 41004,
+from the same copied crane checkpoint. Rotating the simulated headset
+changes the screen pixel for a fixed world stroke. The trial projected the
+earlier successful crane stroke back into the current view and reproduced
+the fallback with velocity (84.686, 28.518, -44.889) at speed 100. The
+hostile wave spawned. Once the wrecking ball broke the middle pillar,
+a rebar attached and an armed release aimed at the yellow opponent beside
+the barrier. The query returned no NPC. The rebar used its measured
+stroke at speed 70. A follow-up flanking pass showed the opponent's
+exposed side, but the attempted re-grab did not attach and the avatar
+reached one health point. The positive target path in a live encounter
+is still pending. The test case exited normally and released its lease.
+
+- `throw-proof-witness.log`
+  `AE08ABE524BFB5D5382F995F83F9001F89C0D02E9FDC5EC83094E21AA17C7AFA`
+- `proof-broken-pillar-targeted-stroke.json`
+  `BEC0104BC38A27A717D8E670B793CE7128C661B04F7497AA518EF11C133C5DE4`
+- `proof-broken-pillar-held.jpg`
+  `76FAC6A528FDD46CA4EE0400F3DCFB1CE816D149D5D23E8533909BB707F287BC`
+- `proof-broken-pillar-result-live.jpg`
+  `6E01E9D65051DDD27DECA2F0007C976707C3912048F2579D77F31A6C51EBE547`
