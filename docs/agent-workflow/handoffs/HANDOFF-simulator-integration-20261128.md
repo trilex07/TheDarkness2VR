@@ -139,3 +139,38 @@ is still pending. The test case exited normally and released its lease.
   `76FAC6A528FDD46CA4EE0400F3DCFB1CE816D149D5D23E8533909BB707F287BC`
 - `proof-broken-pillar-result-live.jpg`
   `6E01E9D65051DDD27DECA2F0007C976707C3912048F2579D77F31A6C51EBE547`
+
+### Live enemy hit on the release DLL
+
+The diagnostic replay `chapter-private-throw-debug-repeat`, PID 28484,
+first reproduced a real accepted target with the private avatar recovery
+fixture. Both NPCs passed the initial native filter. The ordered first
+candidate was `2CF0BFD0` at (60.760, -7.188, -18.947) and the native
+visibility ray hit that exact actor. Native velocity
+(56.890, -11.024, 39.268) survived release unchanged. The frame after
+impact shows the targeted actor reacting beside its cover.
+
+The exact installer candidate was then retested in
+`chapter-private-throw-release`, PID 39912, with normal health and no
+recovery fixture. The first cylinder reproduced the no-target stroke.
+After two natural checkpoint reloads the native grab owner recorded the
+rebar held, and the simulator aimed at the opponent on the near side of
+the left barrier with the stroke 47.485 degrees away. Request 4 reported
+`nativeTarget=1` and `route=target`. Applied velocity
+(55.483, -7.533, 42.011) exactly matched the native solver at speed 70.
+The stereo impact frame shows the selected opponent reacting and dropping
+his weapon. The game exited normally, released the lab lease, and the
+Steam files, save and global XR registration passed the restoration check.
+
+- `release-throw-witness.log`
+  `58EB2349DBC05EB70D4791DDD490D7C0AD13B9E0F9FDEA191E2EF1A40C735EE3`
+- `release-third-rebar-1-target-stroke.json`
+  `FE522945759866527CC0D76D033CDC236B37A6FBBEC4007F52F3CE7236A9B644`
+- `release-third-rebar-1-native-attachment.json`
+  `6AF233C734D6A63FD87745A02F818B26CFCF69B4A8B3C5B24363C62CEB7128AC`
+- `release-third-rebar-1-held.jpg`
+  `DE7852C0A4631FFA341E5C8485619FA7FD657539EBF8315F7EA65F2C077DCAFA`
+- `release-third-rebar-1-impact-live.jpg`
+  `FE94229A79471006F8092124811F1A52577F11A683502CCAC5A1D628F3CCDAAF`
+- Diagnostic `live-target-witness.log`
+  `B579A60C4DAF9426DBCC2FEBC7583980AC1999EECF9656AAAA2910CB7F3DA66E`
