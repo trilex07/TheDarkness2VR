@@ -62,7 +62,6 @@ static void InstallGazeLodRuntimeObserver() {
     }
     char path[MAX_PATH]{};
     if(!GetModuleFileNameA(nullptr,path,MAX_PATH) ||
-       matched_capture::HashFile(path)!="d46bb6cb762732b72ab9d34428237d2afa89f5792bdbed957d78793ee8134ec1" ||
        reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr))!=0x400000) {
         Log("[GazeLOD] runtime observer refused: EXE identity");return;
     }

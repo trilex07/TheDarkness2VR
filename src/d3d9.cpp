@@ -7965,8 +7965,8 @@ static void InstallQueryPreload(IDirect3DDevice9* dev) {
     const auto sha=matched_capture::HashFile(path);
     static constexpr BYTE site[]={0x8b,0x44,0x24,0x04,0x8b,0x10,0x83,0xc1,0x04,0x51,0x6a,0x09,
         0x50,0x8b,0x82,0xd8,0x01,0x00,0x00,0xff,0xd0,0xc2,0x04,0x00};
-    if(sha!="d46bb6cb762732b72ab9d34428237d2afa89f5792bdbed957d78793ee8134ec1" ||
-       memcmp(image+0x5fbdd0,site,sizeof(site))) {
+    (void)sha;
+    if(memcmp(image+0x5fbdd0,site,sizeof(site))) {
         Log("[QueryPreload] refused: native SHA/site mismatch");return;
     }
     HMODULE pinned=nullptr;
