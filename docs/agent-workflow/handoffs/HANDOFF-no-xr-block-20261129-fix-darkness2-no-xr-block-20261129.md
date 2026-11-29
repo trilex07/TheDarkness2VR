@@ -15,3 +15,8 @@ Cause: `InstallImagePresent` called `d2vr_present_patch::Identity`, which requir
 Built with `build.ps1 -DiagnosticCapture`: d3d9.dll SHA256 C73FFEF6CC235A1D6F3515AE42A955849473A5D125E24F42F9D362B4D09136DB.
 Not deployed and not tested in game/simulator. On the accepted EXE the behavior is unchanged (all byte checks pass as before).
 Next: MAIN simulator smoke test, then installer release.
+
+## Update 2026-11-29 (simulator + release)
+- Simulator on D:\Darkness2VR-chapter-lab-20261128 (accepted EXE): XR session running, observer fault=0; lab and saves restored by hash. Log: captures/sim-noxrblock-20261129/d3d9-candidate.log (local).
+- Published in installer-1.1.5 as catalog 1.1.34 (TrilexModInstaller branch codex/darkness-noxrblock-20261129, docs/releases/darkness-noxrblock-20261129.md).
+- Steam install not changed. Open: player confirmation on EXE D9B10FE8, headset acceptance.
