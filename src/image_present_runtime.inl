@@ -119,6 +119,7 @@ static void InstallImagePresent(IDirect3DDevice9* device) {
         callbacks.forwardBegin=ImagePresentForwardBegin;
         callbacks.forwardEnd=ImagePresentForwardEnd;
     }
+    g_imagePresent.testBypass=GetPrivateProfileIntA("Diagnostics","TestPresentBypass",0,".\\Darkness2VR-diagnostic.ini")!=0;
     const bool started=g_imagePresent.Start(device,g_nativeImageGuard,callbacks);
     Log("[ImagePresent] acquisitionObserver=%d sha=%s; XR pending typed swapchain/QI and successful native Present; no table clone or EXE write",started,sha.c_str());
 }

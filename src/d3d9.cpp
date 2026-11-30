@@ -7505,6 +7505,7 @@ HRESULT STDMETHODCALLTYPE Hook_EndScene(IDirect3DDevice9* dev) {
     }
     HRESULT hr = g_origEndScene(dev);
 #ifdef D2VR_MATCHED_CAPTURE
+    if (g_imagePreservingPresent) g_imagePresent.Watchdog();
     if (g_presentReadiness) {
         static unsigned scenes=0;
         if (++scenes==1 || scenes%600==0) {

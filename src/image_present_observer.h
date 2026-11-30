@@ -54,6 +54,8 @@ class Observer {
     Callbacks cb_;
     std::atomic<bool> started_{false},created_{false},warm_{false},resetting_{false},fault_{false};
     std::atomic<DWORD> thread_{0};
+    std::atomic<IDirect3DSwapChain9*> nativeChain_{nullptr};
+    uint64_t stallMark_=0; unsigned stallScenes_=0,rebinds_=0;
     inline static std::atomic<Observer*> instance_{nullptr}; // pinned owner, never detached under DllMain
     struct Path {
         unsigned depth=0,indices[capacity]{}; void* objects[capacity]{};
@@ -160,7 +162,7 @@ class Observer {
         IDirect3DSwapChain9* chain=nullptr;bool observed=false;
         if(hr==D3D_OK && out && *out) {
             chain=*out;observed=Observe(chain);
-            if(native) {created_=observed;warm_=false;thread_=0;}
+            if(native) {created_=observed;warm_=false;thread_=0;nativeChain_=chain;stallScenes_=0;rebinds_=0;}
         } else if(native) {created_=false;warm_=false;}
         if(cb_.log && native) cb_.log("[ImagePresent] additional returned hr=%08lX sc=%p caller=%p observed=%d",hr,chain,reinterpret_cast<void*>(caller),int(created_.load()));
         if(TakeReceipt(index,native?CreateNative:CreateOther))
@@ -206,6 +208,11 @@ class Observer {
             if(!Delivered(hr)) warm_=false;
             else if(!fault_ && !resetting_) warm_=true;
             if(FAILED(hr) && hr!=D3DERR_DEVICELOST && hr!=D3DERR_DEVICENOTRESET) Fail("native Present error");
+            // Lab-only: emulate a layer that bypasses the implementation hook.
+            if(testBypass && nativePresents.load()==1) {
+                MH_DisableHook(entries_[index].target);
+                if(cb_.log) cb_.log("[ImagePresent] TEST bypass: implementation hook disabled after first native Present");
+            }
         }
         // Receipt only AFTER the actual original return and counter update. No
         // inner overlay call may advertise an authoritative outer boundary.
@@ -217,6 +224,7 @@ class Observer {
         return hr;
     }
 public:
+    bool testBypass=false;
     std::atomic<uint64_t> entries{0},forwarded{0},returned{0},recursive{0},ok{0},statuses{0},errors{0},nativePresents{0};
     // QPC ticks of the last original forward (any outer path) and its sequence.
     std::atomic<uint64_t> lastForwardTicks{0},forwardSamples{0};
@@ -249,6 +257,38 @@ public:
     bool Failed() const {return fault_;}
     bool InPresentation() const {return path_.depth!=0;}
     void Fail(const char* why) {fault_=true;warm_=false;if(cb_.log) cb_.log("[ImagePresent] FAIL %s; XR admission closed",why);}
+    // Called once per native EndScene. A layer installed after our first
+    // Present (overlay, capture tool) can bypass the implementation hook. If
+    // the observed native swapchain stops reaching us, re-observe its current
+    // public slot; when that slot is still our hooked implementation, route
+    // the slot straight to our thunk (which forwards to the original code).
+    void Watchdog() {
+        if(!started_ || !created_ || resetting_ || fault_) return;
+        const uint64_t seen=nativePresents.load(std::memory_order_relaxed);
+        if(seen!=stallMark_) {stallMark_=seen;stallScenes_=0;return;}
+        if(seen==0 || ++stallScenes_<120 || rebinds_>=4) return;
+        stallScenes_=0;++rebinds_;
+        auto* chain=nativeChain_.load();
+        if(!chain) return;
+        std::lock_guard<std::recursive_mutex> held(lock_);
+        void** vt=*reinterpret_cast<void***>(chain);
+        void* current=vt[3];
+        unsigned index=capacity;
+        for(unsigned i=0;i<used_;++i) if(entries_[i].kind==Method::Present &&
+            (entries_[i].target==current || Thunk(Method::Present,i,std::make_index_sequence<capacity>{})==current)) {index=i;break;}
+        if(index==capacity) {
+            const bool installed=Install(current,Method::Present);
+            if(cb_.log) cb_.log("[ImagePresent] watchdog: native Present stalled; slot3 replaced by %p, re-observed=%d",current,int(installed));
+            return;
+        }
+        void* thunk=Thunk(Method::Present,index,std::make_index_sequence<capacity>{});
+        if(current==thunk) {if(cb_.log) cb_.log("[ImagePresent] watchdog: stalled with direct slot route already active");return;}
+        DWORD old=0;
+        if(VirtualProtect(&vt[3],sizeof(void*),PAGE_READWRITE,&old)) {
+            vt[3]=thunk;VirtualProtect(&vt[3],sizeof(void*),old,&old);
+            if(cb_.log) cb_.log("[ImagePresent] watchdog: native Present stalled at %llu; slot3 routed to observer entry=%u (implementation hook bypassed)",seen,index);
+        } else if(cb_.log) cb_.log("[ImagePresent] watchdog: slot3 route refused");
+    }
     void ResetBegin() {resetting_=true;warm_=false;thread_=0;}
     void ResetEnd(bool success,IDirect3DDevice9* device=nullptr) {
         // Compatibility layers may replace public slot13 AFTER CreateDevice
