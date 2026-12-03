@@ -167,15 +167,17 @@ static void AppendAmmoQuads(const XrCompositionLayerBaseHeader** layers,uint32_t
     }
 }
 
-// Eye-tracking check: a small ring 1.5 m along the gaze in VIEW space
-// ([EyeTracking] GazeDot). Looking at the four corners must move the ring to
-// the same corners; otherwise fix [EyeTracking] GazeAxes.
+// The optional tentacle guide uses the published controller ray in LOCAL space.
+// The gaze diagnostic uses the same ring along the gaze in VIEW space.
 static void AppendGazeDot(const XrCompositionLayerBaseHeader** layers,uint32_t& layerCount,uint32_t limit,
                           XrCompositionLayerQuad& quad) {
-    if(!g_gazeDotEnabled || layerCount>=limit) return;
+    if(layerCount>=limit) return;
+    XrPosef guidePose{};
+    const bool controllerGuide=g_tentacleControllerGuide && g_xrSpace && !g_wheelGate.open &&
+        !InterlockedCompareExchange(&g_twoHandSupportIntent,0,0) &&
+        !MenuConfirmActive() && ProtectedLeftGuidePose(guidePose);
     XrVector3f d{};
-    if(!LatestGaze(d)) return;
-    if(!g_viewSpace) return; // VIEW space created with the session (d3d9.cpp)
+    if(!controllerGuide && (!g_gazeDotEnabled || !g_viewSpace || !LatestGaze(d))) return;
     if(!g_gazeAtlas.Ensure()) return;
     if(!g_gazeDotDrawn) {
         auto t=g_gazeAtlas.Cell(0);
@@ -187,6 +189,11 @@ static void AppendGazeDot(const XrCompositionLayerBaseHeader** layers,uint32_t& 
         g_gazeDotDrawn=true; ++g_gazeAtlas.revision;
     }
     if(!g_gazeAtlas.Publish()) return;
+    if(controllerGuide) {
+        g_gazeAtlas.Quad(quad,0,g_xrSpace,guidePose,.035f);
+        layers[layerCount++]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quad);
+        return;
+    }
     XrPosef pose{};
     pose.position={d.x*1.5f,d.y*1.5f,d.z*1.5f};
     // Face the eye: quad +Z points back along the gaze.

@@ -17,7 +17,8 @@ $body=(Extract $main 'static XrVector3f RotVec(') + "`r`n" + (Extract $aim 'stru
     (Extract $protected 'struct ProtectedLeftRay {') + ";`r`nstatic ProtectedLeftRay g_protectedAimRay;`r`n" +
     (Extract $protected 'static void ResetProtectedLeftAim() {') + "`r`n" +
     (Extract $protected 'static bool ResolveProtectedLeftAim(') + "`r`n" +
-    (Extract $protected 'static void PublishProtectedLeftAim(')
+    (Extract $protected 'static void PublishProtectedLeftAim(') + "`r`n" +
+    (Extract $protected 'static bool ProtectedLeftGuidePose(')
 [IO.File]::WriteAllText((Join-Path $env:TEMP 'd2vr_protected_left_aim_under_test.inl'),$body,[Text.Encoding]::UTF8)
 $vs=& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 $vc=Join-Path $vs 'VC\Auxiliary\Build\vcvarsall.bat'

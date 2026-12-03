@@ -315,6 +315,7 @@ inline bool AimAzimuthSwingElevation(Vec3 aim,float elevation,Vec3& out) {
 }
 struct TentacleOutput {
     bool grab=false, throwObject=false, slash=false;
+    bool buttonThrow=false, ownsThrowClick=false;
     Vec3 throwVelocity{},throwAim{}; // powered stroke and controller aim, frozen at release
     bool leftButton=false, rightButton=false, ownsRightStick=false;
     float slashX=0,slashY=0;
@@ -330,6 +331,7 @@ struct Tentacles {
     bool pauseDown=false,paused=false,rightReady=false;
     bool awaitingThrowAck=false;
     bool deferredGrab=false;
+    bool aimThrowDown=false, aimThrowConsumed=false;
     double lastTime=-1,leftUntil=0,throwAt=0,recentMotion=-10;
     double slashStart=-10,lastSlash=-10;
     double grabAt=-10,ignoreFeedbackUntil=0;
@@ -347,14 +349,19 @@ struct Tentacles {
     }
     TentacleOutput Update(bool context,bool pause,bool leftValid,bool rightValid,
         float leftGrip,float rightGrip,Vec3 leftPosition,Vec3 leftVelocity,
-        Vec3 rightVelocity,double time,GrabFeedback feedback=GrabFeedback::Unknown,Vec3 leftAim={},bool allowDeferredGrab=false) {
+        Vec3 rightVelocity,double time,GrabFeedback feedback=GrabFeedback::Unknown,Vec3 leftAim={},bool allowDeferredGrab=false,
+        bool aimThrowPressed=false,bool aimThrowAllowed=false) {
         TentacleOutput out;
+        const bool aimThrowEdge=aimThrowPressed && !aimThrowDown;
+        aimThrowDown=aimThrowPressed;
+        if(!aimThrowPressed)aimThrowConsumed=false;
         if(pause && !pauseDown) paused=!paused;
         pauseDown=pause;
         const double dt=lastTime<0 ? 0:time-lastTime;
         const bool clockOK=std::isfinite(time) && (lastTime<0 || (dt>=0 && dt<=.15));
         lastTime=time;
         if(!context || pause || paused || !clockOK) {
+            aimThrowConsumed=false;
             leftArmed=leftDown=holdingIntent=rightArmed=rightDown=rightReady=false;
             leftUntil=throwAt=0; recentMotion=slashStart=lastSlash=-10;
             slashTravel={};
@@ -418,6 +425,14 @@ struct Tentacles {
                 throwStroke.Add(leftVelocity,leftAim,time,dt);
             }
             Vec3 stroke{},strokeAim{};
+            if(aimThrowEdge && aimThrowAllowed && leftArmed && leftDown && down && holdingIntent &&
+               feedback==GrabFeedback::Busy && !awaitingThrowAck && !throwAt && time>=leftUntil+.08) {
+                out.buttonThrow=true;
+                aimThrowConsumed=true;
+                throwAt=time;
+                pendingThrowVelocity={};
+                pendingThrowAim=leftAim;
+            }
             if(leftArmed && leftDown && !down && holdingIntent && throwStroke.Select(time,stroke,strokeAim)) {
                 // A second press throws. Always expose a neutral gap to engine polls.
                 throwAt=(time>leftUntil+.08 ? time:leftUntil+.08);
@@ -436,6 +451,7 @@ struct Tentacles {
             }
             out.leftButton=time<leftUntil;
         }
+        out.ownsThrowClick=aimThrowConsumed;
         if(!rightValid) {
             rightArmed=rightDown=rightReady=false; slashStart=-10; slashTravel={};
         } else {

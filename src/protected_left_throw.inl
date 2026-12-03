@@ -63,7 +63,7 @@ static void PrepareProtectedThrowForCamera(void* camera) {
     if(g_protectedThrowTable.Publish(fire,g_nativeImageGuard))
         Log("[ProtectedLeftThrow] owned fire event published fire=%p; private D23220->878930, native magnitude/spin/physics retained; EXE/static tables unchanged",fire);
 }
-static void ApplyProtectedLeftThrow(XINPUT_GAMEPAD& gp,const d2vr_input::GripRetryContext& retry={}) {
+static void ApplyProtectedLeftThrow(XINPUT_GAMEPAD& gp,const d2vr_input::GripRetryContext& retry={},bool leftStickClick=false) {
     if(!g_protectedLeftThrow)return;
     if(!ProtectedThrowAvailable()) {ResetProtectedLeftThrow();ResetNativeThrow();return;}
     NativeGameplaySample owner;
@@ -89,15 +89,25 @@ static void ApplyProtectedLeftThrow(XINPUT_GAMEPAD& gp,const d2vr_input::GripRet
     }
     const auto& p=g_hands[0].grip.position;
     const auto forward=RotVec(g_hands[0].aim.orientation,0,0,-1);
+    auto* const fire=reinterpret_cast<void*>(owner.grabFire);
+    const float aimLength=d2vr_input::Length({forward.x,forward.y,forward.z});
+    DWORD character=0;
+    const bool buttonAllowed=g_tentacleButtonThrow && context && retry.Allows() &&
+        g_hands[0].valid && g_hands[0].aimValid && g_hands[0].gripValid &&
+        aimLength>=.5f && aimLength<=1.5f && owner.grabEntity && !owner.alternateHeldTarget &&
+        (gp.wButtons&XINPUT_GAMEPAD_LEFT_THUMB) && !(gp.wButtons&XINPUT_GAMEPAD_RIGHT_THUMB) &&
+        NativeThrowFireOwnerMatches(reinterpret_cast<void*>(owner.camera),owner.inventory,fire,0xFFC7C0,true) &&
+        ReadNativeThrowTarget(fire,owner.grabEntity,true,character) && !character;
     const auto out=g_protectedLeftTentacle.Update(context,false,
         g_hands[0].valid,false,g_hands[0].squeeze,0,{p.x,p.y,p.z},g_hands[0].motion.velocity,{},
         g_trackedFrame.state.predictedDisplayTime*1e-9,context?owner.grab:d2vr_input::GrabFeedback::Unknown,
-        {forward.x,forward.y,forward.z},g_deferredGripRetry && retry.Allows());
-    // Only LB belongs to this recognizer. Right slash and stick stay untouched.
+        {forward.x,forward.y,forward.z},g_deferredGripRetry && retry.Allows(),leftStickClick,buttonAllowed);
+    // LB drives the native action. The optional aimed throw also consumes its L3 chord.
     gp.wButtons&=~XINPUT_GAMEPAD_LEFT_SHOULDER;
+    if(out.ownsThrowClick && retry.Allows())gp.wButtons&=~XINPUT_GAMEPAD_LEFT_THUMB;
     if(out.leftButton)gp.wButtons|=XINPUT_GAMEPAD_LEFT_SHOULDER;
     PublishNativeThrow(context && !g_protectedLeftTentacle.paused,out.grab,out.throwObject,
-        out.throwVelocity,out.throwAim,true);
+        out.throwVelocity,out.throwAim,true,out.buttonThrow);
     if(out.grab || out.throwObject)
         Log("[ProtectedLeftThrow] stock LB pulse grab=%d throw=%d; left aim/swing only, right controller independent",int(out.grab),int(out.throwObject));
 }

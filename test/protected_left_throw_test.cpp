@@ -16,6 +16,7 @@ static ULONGLONG clockMs=1000;
 static ULONGLONG Clock(){return clockMs;}
 static bool g_protectedLeftThrow=true,g_protectedLeftAim=true,g_protectedGestureActions=true;
 static bool g_deferredGripRetry=false;
+static bool g_tentacleButtonThrow=false;
 static d2vr_input::GripRetryContext retryContext{true};
 static bool g_throwSolverFailElevation=false;
 static bool g_imagePreservingInput=true,g_protectedThrowPrivateReady=true,g_haveViews=true,g_in3DGameplayMode=true;
@@ -82,6 +83,7 @@ static SRWLOCK g_nativeThrowLock=SRWLOCK_INIT;
 #undef GetTickCount64
 static void Reset() {
     g_deferredGripRetry=false;retryContext={true};
+    g_tentacleButtonThrow=false;
     freshSample=true;
     g_throwSolverFailElevation=false;
     g_cameraAnimStabilize=false;g_cameraAnimStabilizer.valid=false;
@@ -111,15 +113,43 @@ static void RejectedVelocity(float* velocity) {
 template<class F> static void Reject(F change) {
     Reset();Arm();change();__declspec(align(16)) float v[4]={3,4,0,.75f};RejectedVelocity(v);
 }
-static XINPUT_GAMEPAD Step(unsigned ms,float grip,float x,float velocity) {
+static XINPUT_GAMEPAD Step(unsigned ms,float grip,float x,float velocity,bool click=false) {
     clockMs=1000+ms;g_trackedFrame.state.predictedDisplayTime=clockMs*1000000;
     if(freshSample)gameplay.time=clockMs;
     g_hands[0].squeeze=grip;g_hands[0].grip.position.x=x;g_hands[0].motion.velocity={velocity,0,0};
     const WORD untouched=XINPUT_GAMEPAD_RIGHT_SHOULDER|XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_X|XINPUT_GAMEPAD_Y;
-    XINPUT_GAMEPAD gp{};gp.wButtons=untouched;
-    gp.sThumbRX=12345;gp.sThumbRY=-5432;ApplyProtectedLeftThrow(gp,retryContext);
+    XINPUT_GAMEPAD gp{};gp.wButtons=untouched|(click ? XINPUT_GAMEPAD_LEFT_THUMB : 0);
+    gp.sThumbRX=12345;gp.sThumbRY=-5432;ApplyProtectedLeftThrow(gp,retryContext,click);
     CHECK((gp.wButtons&untouched)==untouched);
     CHECK(gp.sThumbRX==12345&&gp.sThumbRY==-5432);return gp;
+}
+static void ButtonThrowCases() {
+    Reset();g_tentacleButtonThrow=true;g_hands[0].aimValid=true;g_gazeThrow=testGaze=true;
+    g_throwTargetAssist=true;
+    Step(0,0,0,0);Step(20,1,0,0);
+    const auto press=Step(40,1,0,0,true);
+    CHECK((press.wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER)!=0);
+    CHECK(!(press.wButtons&XINPUT_GAMEPAD_LEFT_THUMB));
+    CHECK(g_nativeThrowToken.buttonThrow && g_nativeThrowToken.until && !g_nativeThrowToken.swingElevationValid);
+    __declspec(align(16)) float v[4]={3,4,0,.75f};
+    CHECK(ResolveProtectedThrowVelocity(fire,v));
+    CHECK(std::fabs(v[0])<1e-5f && std::fabs(v[2]-5)<1e-5f && v[3]==.75f);
+    CHECK(!(Step(60,1,0,0,true).wButtons&XINPUT_GAMEPAD_LEFT_THUMB));
+    CHECK(!g_nativeThrowToken.until); // continued click cannot queue a second throw
+    CHECK(!(Step(80,1,0,0,false).wButtons&XINPUT_GAMEPAD_LEFT_THUMB));
+    for(int blocked=0;blocked<6;++blocked) {
+        Reset();g_tentacleButtonThrow=blocked!=0;g_hands[0].aimValid=blocked!=1;
+        if(blocked==2)retryContext.menu=true;
+        if(blocked==3)gameplay.alternateHeldTarget=true;
+        if(blocked==4)gameplay.grab=d2vr_input::GrabFeedback::Unknown;
+        if(blocked==5)SetRef(fire,0x590,entity);
+        Step(0,0,0,0);Step(20,1,0,0);
+        const auto result=Step(250,1,0,0,true);
+        CHECK(result.wButtons&XINPUT_GAMEPAD_LEFT_THUMB);
+        CHECK(!(result.wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER));
+        CHECK(!g_nativeThrowToken.until);
+    }
+    g_throwTargetAssist=false;
 }
 static const void* CharacterRef(){return *reinterpret_cast<void**>(fire+0x584);}
 using CharacterConsumer=void(__thiscall*)(void*,const float*,unsigned);
@@ -619,6 +649,7 @@ int main(int argc,char** argv) {
     DeferredRetryCases();
     SolverFailElevationCases();
     CombinedOptionalCases();
+    ButtonThrowCases();
     CHECK(VirtualFree(reinterpret_cast<void*>(characterConsumer),0,MEM_RELEASE));
     printf("PASS protected throw actual bodies: %u checks; live owner/entity/character/retained-receiver gates,one-shot token,native speed/W preserved,left stroke+aim,enemy release direction,neutral LB gap,right inputs independent\n",checks);
 }

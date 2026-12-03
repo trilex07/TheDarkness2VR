@@ -9,6 +9,7 @@ struct NativeThrowToken {
     ULONGLONG until=0,sequence=0;
     DWORD camera=0,inventory=0,fire=0,entity=0,character=0;
     bool targetSelected=false,targetApplied=false;
+    bool buttonThrow=false;
     bool targetSolverFailed=false,swingElevationValid=false;
     float swingElevation=0; // normalized measured stroke Y; dimensionless
     float origin[3]{}; // reference-local metres; selector origin only
@@ -58,7 +59,7 @@ static bool ReadNativeThrowTarget(void* self,DWORD entity,bool protectedPath,DWO
         return character ? protectedPath : !*((BYTE*)entity+0x24);
     } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
-static void PublishNativeThrow(bool context,bool newGrab,bool requested,d2vr_input::Vec3 velocity,d2vr_input::Vec3 aim={},bool protectedPath=false) {
+static void PublishNativeThrow(bool context,bool newGrab,bool requested,d2vr_input::Vec3 velocity,d2vr_input::Vec3 aim={},bool protectedPath=false,bool buttonThrow=false) {
     XrVector3f origin=g_hands[0].aim.position;
     // Use the actual left aim pose at release, rather than the wrist direction
     // captured at peak swing. The stroke still decides when a throw is valid.
@@ -69,7 +70,7 @@ static void PublishNativeThrow(bool context,bool newGrab,bool requested,d2vr_inp
     // Gaze or controller aim selects a target. Store the stroke separately
     // so a release without a target follows the measured motion.
     float assist=g_throwTargetAssist ? 1.f : g_throwAimAssist;
-    if(requested && g_gazeThrow) {
+    if(requested && g_gazeThrow && !buttonThrow) {
         XrVector3f gaze{};
         XrVector3f gazeOrigin{};
         const bool usedGaze=TentacleGazeWorldRay(gazeOrigin,gaze);
@@ -85,17 +86,23 @@ static void PublishNativeThrow(bool context,bool newGrab,bool requested,d2vr_inp
     NativeGameplaySample sample;
     DWORD character=0;
     d2vr_input::Vec3 direction{};
+    const float aimLength=d2vr_input::Length(aim);
+    const bool directionValid=buttonThrow ?
+        (g_hands[0].aimValid && std::isfinite(aimLength) && aimLength>=.5f && aimLength<=1.5f) :
+        d2vr_input::ThrowDirection(velocity,aim,assist,direction);
+    if(buttonThrow && directionValid)direction={aim.x/aimLength,aim.y/aimLength,aim.z/aimLength};
     const bool enabled=protectedPath ? ProtectedThrowAvailable() : (g_nativeLeftAim && g_nativeThrowInstalled);
-    if(enabled && d2vr_input::ThrowDirection(velocity,aim,assist,direction) &&
+    if(enabled && directionValid &&
        CopyNativeGameplay(sample) && sample.grabFire && sample.grabEntity &&
        NativeThrowFireOwnerMatches((void*)sample.camera,sample.inventory,(void*)sample.grabFire,0xFFC7C0,protectedPath) &&
        ReadNativeThrowTarget((void*)sample.grabFire,sample.grabEntity,protectedPath,character) &&
-       sample.alternateHeldTarget==(character!=0)) {
+       sample.alternateHeldTarget==(character!=0) && (!buttonThrow || !character)) {
         const auto& q=g_headGeometryReference.orientation;
         const XrQuaternionf inverse={-q.x,-q.y,-q.z,q.w};
         const auto v=RotVec(inverse,direction.x,direction.y,direction.z);
         const float swingSpeed=d2vr_input::Length(velocity);
-        const auto swing=RotVec(inverse,velocity.x/swingSpeed,velocity.y/swingSpeed,velocity.z/swingSpeed);
+        const auto swing=buttonThrow ? v :
+            RotVec(inverse,velocity.x/swingSpeed,velocity.y/swingSpeed,velocity.z/swingSpeed);
         const auto from=RotVec(inverse,origin.x-g_headGeometryReference.position.x,
             origin.y-g_headGeometryReference.position.y,origin.z-g_headGeometryReference.position.z);
         token.origin[0]=from.x;token.origin[1]=from.y;token.origin[2]=-from.z;
@@ -104,7 +111,8 @@ static void PublishNativeThrow(bool context,bool newGrab,bool requested,d2vr_inp
         token.camera=sample.camera; token.inventory=sample.inventory;
         token.fire=sample.grabFire; token.entity=sample.grabEntity;
         token.character=character;
-        token.swingElevationValid=std::isfinite(swingSpeed) && swingSpeed>=.8f && swingSpeed<=15.f;
+        token.buttonThrow=buttonThrow;
+        token.swingElevationValid=!buttonThrow && std::isfinite(swingSpeed) && swingSpeed>=.8f && swingSpeed<=15.f;
         if(token.swingElevationValid)token.swingElevation=velocity.y/swingSpeed;
         token.until=GetTickCount64()+650;
     }
@@ -128,7 +136,7 @@ static bool TryNativeThrowVelocity(void* self,float velocity[4],DWORD cameraVT=0
     float original[4],speed=0;
     const bool solverElevation=g_throwSolverFailElevation && token.targetSolverFailed &&
         !token.targetApplied && token.swingElevationValid;
-    const bool swingFallback=g_throwTargetAssist && !token.targetApplied && !solverElevation;
+    const bool swingFallback=!token.buttonThrow && g_throwTargetAssist && !token.targetApplied && !solverElevation;
     const float* releaseDirection=swingFallback ? token.swingDirection : token.direction;
     __try {
         if(!NativeThrowFireOwnerMatches((void*)token.camera,token.inventory,self,cameraVT,protectedPath))return false;
@@ -169,7 +177,7 @@ static bool TryNativeThrowVelocity(void* self,float velocity[4],DWORD cameraVT=0
     } __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
     Log("[NativeThrow] APPLIED request=%llu entity=%p character=%p stockVelocity=(%.3f,%.3f,%.3f) swingVelocity=(%.3f,%.3f,%.3f) nativeSpeed=%.3f route=%s",
         token.sequence,(void*)token.entity,(void*)token.character,original[0],original[1],original[2],velocity[0],velocity[1],velocity[2],speed,
-        token.targetApplied ? "target" : swingFallback ? "stroke" : solverElevation ? "solver-elevation" : "configured");
+        token.buttonThrow ? "button-aim" : token.targetApplied ? "target" : swingFallback ? "stroke" : solverElevation ? "solver-elevation" : "configured");
     return true;
 }
 static int NativeThrowCompareChecked(void* fire,float* velocity,const float* zero,float tolerance,DWORD cameraVT) {

@@ -72,7 +72,7 @@ static void* __fastcall QueryThrowTarget(void* fire,void*,void* result,void* ava
     NativeThrowToken token;
     AcquireSRWLockShared(&g_nativeThrowLock);token=g_nativeThrowToken;ReleaseSRWLockShared(&g_nativeThrowLock);
     ThrowTargetScope scope;
-    const bool scoped=g_throwTargetAssist && !g_throwTargetScope && token.until>GetTickCount64() &&
+    const bool scoped=g_throwTargetAssist && !token.buttonThrow && !g_throwTargetScope && token.until>GetTickCount64() &&
         token.fire==DWORD(reinterpret_cast<uintptr_t>(fire)) && ProtectedThrowFireOwned(fire) &&
         GetCurrentThreadId()==g_renderThreadId &&
         NativeThrowFireOwnerMatches(reinterpret_cast<void*>(token.camera),token.inventory,fire,0xFFC7C0,true) &&

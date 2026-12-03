@@ -39,11 +39,13 @@ static bool CinemaSceneThisFrame(){return false;}
 static bool NativeJackieInputAllowed(){return true;}
 static unsigned NativeActionMovies(){return 0;}
 static bool g_gazeGrab=false;
-static bool TentacleGazeWorldRay(XrVector3f&,XrVector3f&){return false;}
+static bool g_tentacleControllerGuide=false;
+static bool TentacleGazeWorldRay(XrVector3f&,XrVector3f& d){d={1,0,0};return g_gazeGrab;}
 #include "d2vr_protected_left_aim_under_test.inl"
 #undef GetTickCount64
 static XINPUT_GAMEPAD grip;
 static void Reset(){
+    g_gazeGrab=g_tentacleControllerGuide=false;
     g_protectedLeftAim=g_imagePreservingInput=g_protectedGestureActions=g_protectedAimPrivateReady=true;
     g_haveViews=g_in3DGameplayMode=g_headGeometry=g_headGeometryReferenceValid=true;
     g_gameUnitsPerMeter=1;
@@ -63,6 +65,17 @@ int main(){
     Check(output[8]==0&&output[9]==0&&output[10]==1);
     for(unsigned i=0;i<16;++i)if(i<8||i==11||i==15)Check(output[i]==base[i]);
     g_hands[1].valid=false;PublishProtectedLeftAim(grip);Check(g_protectedAimRay.ray.valid);
+    XrPosef guide{};
+    Reset();g_gazeGrab=true;PublishProtectedLeftAim(grip);
+    Check(g_protectedAimRay.ray.valid && g_protectedAimRay.ray.direction[0]==1);
+    Check(!ProtectedLeftGuidePose(guide));
+    g_tentacleControllerGuide=true;PublishProtectedLeftAim(grip);
+    Check(g_protectedAimRay.ray.valid && g_protectedAimRay.ray.direction[0]==0 &&
+        g_protectedAimRay.ray.direction[2]==1);
+    Check(ProtectedLeftGuidePose(guide) && guide.position.x==g_hands[0].aim.position.x &&
+        guide.position.y==g_hands[0].aim.position.y &&
+        std::fabs(guide.position.z-(g_hands[0].aim.position.z-1.5f))<.00001f);
+    clockMs+=100;Check(!ProtectedLeftGuidePose(guide));
     Reset();grip.wButtons=0;protectedHeld=true;PublishProtectedLeftAim(grip);Check(g_protectedAimRay.ray.valid);
     Check(ResolveProtectedLeftAim(reinterpret_cast<void*>(0x1000),base,output));
     const auto rejectPublish=[&](auto change){Reset();PublishProtectedLeftAim(grip);Check(g_protectedAimRay.ray.valid);
