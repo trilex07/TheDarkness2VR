@@ -36,10 +36,28 @@ The first throw fixture run caught an assertion inside the existing grab pulse
 window. The renderer gates now run at layer submission and the fixture checks
 the rejected click after the grab pulse ends. Both checks passed on rerun.
 
-## Runtime acceptance pending
+## OpenXR Simulator results
 
-The SIDE worktree has no deploy or runtime ownership. The shared lab was
-occupied by the Borderlands 3 test. The candidate DLL, PDB and map are in this
-worktree. No game files were changed. MAIN acceptance should exercise two
-adjacent interactables with the controller fixed and the head rotating, then
-compare button and gesture throws and check the L3 + R3 recenter chord.
+MAIN used the original candidate DLL and the isolated crane checkpoint. Both
+private runs exited normally and verified restoration, including the Steam
+save and global OpenXR configuration.
+
+- PID 46948 submitted the guide in stereo and acquired the propane cylinder.
+  The cylinder stayed attached following an 11.46 degree simulated head
+  turn. The simulator moved the controller with the head, so a fixed-hand
+  comparison between adjacent targets is still pending.
+- The stroke triggered a native release request with a nonzero measured
+  motion. The log did not record the final native velocity for that stroke.
+- PID 36300 used a locally rebuilt OpenXR Simulator with a simultaneous
+  left squeeze and thumbstick-click command. The held cylinder generated
+  exactly one native release at speed 100.000 along the controller ray.
+  The log recorded `peak=(0.000,0.000,0.000)` and `route=button-aim`.
+- The simulator DLL used for the chord has SHA-256
+  `217F45603E63E07227D9F6C91BCC3B1AE5C3ED62692BBCED16F9783E788C70E4`.
+  The game DLL was identical across both runs. Physical headset acceptance
+  and the live L3 + R3 recenter regression are pending.
+
+Evidence directories under `simulator-20261203` are
+`chapter-private-throw-release` and `chapter-private-throw-release-chord`.
+Look for `held-after-physical-turn.jpg`, `chord-receipt.json`,
+`chord-before.jpg`, `chord-after.jpg` and `cleanup-verified.json`.
