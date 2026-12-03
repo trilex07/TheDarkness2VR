@@ -221,6 +221,20 @@ int main(){
         const wchar_t* pl[]={L"Celowanie: Wy\u0142.",L"Celowanie: Laser",L"Celowanie: Punkt"};
         CHECK(std::find(drawnText.begin(),drawnText.end(),polish?pl[value]:en[value])!=drawnText.end());
     }
+    for(bool polish:{false,true})for(bool enabled:{false,true}) {
+        Reset();auto& o=g_vrSettings.Options();o.polishText=polish;o.page=2;
+        o.tentacleControllerGuide=enabled;o.tentacleButtonThrow=!enabled;++o.revision;
+        drawnText.clear();CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
+        const auto has=[&](const wchar_t* text){
+            return std::find(drawnText.begin(),drawnText.end(),text)!=drawnText.end();
+        };
+        CHECK(has(polish?
+            (enabled?L"[x] Celowanie mack\u0105 lew\u0105 r\u0119k\u0105":L"[ ] Celowanie mack\u0105 lew\u0105 r\u0119k\u0105"):
+            (enabled?L"[x] Left-hand tentacle aiming guide":L"[ ] Left-hand tentacle aiming guide")));
+        CHECK(has(polish?
+            (enabled?L"[ ] Rzut mack\u0105: L1 + L3":L"[x] Rzut mack\u0105: L1 + L3"):
+            (enabled?L"[ ] Tentacle throw: L1 + L3":L"[x] Tentacle throw: L1 + L3")));
+    }
     // Repeated opens/stops must release GDI handles, without a GPU/runtime.
     for(unsigned i=0;i<30;++i){Reset();CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);}
     Reset();CHECK(g_weaponLaserRenderer.Render(quad,true));

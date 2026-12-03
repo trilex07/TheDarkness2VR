@@ -4,7 +4,7 @@
 static d2vr_native_view::InstanceTable g_protectedAimTable;
 static bool g_protectedAimPrivateReady=false;
 #include "dialogue_camera.inl"
-struct ProtectedLeftRay {NativeAimSnapshot ray;DWORD camera=0;XrPosef controllerPose{};};
+struct ProtectedLeftRay {NativeAimSnapshot ray;DWORD camera=0;XrPosef controllerPose{};bool controllerGuide=false;};
 static ProtectedLeftRay g_protectedAimRay;
 static SRWLOCK g_protectedAimRayLock=SRWLOCK_INIT;
 static void ResetProtectedLeftAim() {
@@ -74,7 +74,8 @@ static void PublishProtectedLeftAim(const XINPUT_GAMEPAD& gp) {
         // [EyeTracking] GazeGrab: the tentacle acquires what you look at (head
         // origin + gaze); controller ray when the gaze is unavailable.
         XrVector3f gazeOrigin{},gazeDir{};
-        const bool gaze=g_gazeGrab && !g_tentacleControllerGuide && TentacleGazeWorldRay(gazeOrigin,gazeDir);
+        sample.controllerGuide=g_tentacleControllerGuide;
+        const bool gaze=g_gazeGrab && !sample.controllerGuide && TentacleGazeWorldRay(gazeOrigin,gazeDir);
         // Publish the acquisition ray before the grip edge. The native query
         // can run before the input pulse; waiting for LB leaves it head-aimed
         // on that first update. A usable gaze does not require a tracked hand.
@@ -89,7 +90,7 @@ static void PublishProtectedLeftAim(const XINPUT_GAMEPAD& gp) {
         if(int(gaze)!=lastGaze) { lastGaze=int(gaze); Log("[GazeGrab] tentacle grab ray from %s",gaze ? "gaze" : "left controller"); }
         const auto direction=RotVec(inverse,forward.x,forward.y,forward.z);
         sample.ray.valid=true;sample.ray.time=GetTickCount64();sample.camera=owner.camera;
-        if(g_tentacleControllerGuide)sample.controllerPose=aim;
+        if(sample.controllerGuide)sample.controllerPose=aim;
         sample.ray.origin[0]=origin.x;sample.ray.origin[1]=origin.y;sample.ray.origin[2]=-origin.z;
         sample.ray.direction[0]=direction.x;sample.ray.direction[1]=direction.y;sample.ray.direction[2]=-direction.z;
     }
@@ -101,7 +102,7 @@ static bool ProtectedLeftGuidePose(XrPosef& pose) {
        !TryAcquireSRWLockShared(&g_protectedAimRayLock))return false;
     const auto sample=g_protectedAimRay;
     ReleaseSRWLockShared(&g_protectedAimRayLock);
-    if(!sample.ray.valid || GetTickCount64()-sample.ray.time>=100)return false;
+    if(!sample.ray.valid || !sample.controllerGuide || GetTickCount64()-sample.ray.time>=100)return false;
     pose=sample.controllerPose;
     const auto ahead=RotVec(pose.orientation,0,0,-1.5f);
     pose.position={pose.position.x+ahead.x,pose.position.y+ahead.y,pose.position.z+ahead.z};

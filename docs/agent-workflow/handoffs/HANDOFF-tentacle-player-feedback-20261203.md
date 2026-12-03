@@ -61,3 +61,21 @@ Evidence directories under `simulator-20261203` are
 `chapter-private-throw-release` and `chapter-private-throw-release-chord`.
 Look for `held-after-physical-turn.jpg`, `chord-receipt.json`,
 `chord-before.jpg`, `chord-after.jpg` and `cleanup-verified.json`.
+
+## VR Settings > Controls
+
+The English and Polish Controls pages now expose the existing left-hand
+tentacle aiming guide and L1 + L3 throw as independent toggles. Both read
+and write their existing `[Input]` keys in the active `Darkness2VR.ini`.
+A successful save applies immediately. A write failure retains the old choice
+and reports the error in the panel. With neither key present, both stay off.
+
+- `./build.ps1 -DiagnosticCapture` — PASS, x86 `d3d9.dll`.
+  SHA-256 `9D0A121C1E1EECA4C7C8FD9BDEF47DCB284BD96D4054A323FFC5BA1F53159DE3`.
+- `./test/build_vr_settings.ps1` — all eight offline suites passed.
+  Includes action routing (5,799 checks), actual renderer (2,271),
+  host input (65), submission (7,215) and real INI persistence (83).
+- `./test/build_protected_left_aim.ps1` and
+  `./test/build_protected_left_throw.ps1` — 450 and 1,314 checks passed.
+  The guide waits for a new controller-aim sample after it is enabled.
+- Live game verification and installer publication are pending for this build.

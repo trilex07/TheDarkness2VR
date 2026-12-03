@@ -89,8 +89,14 @@ int main(){
     CHECK(!settings.Options().headRelativeMovement&&!settings.Options().weaponLaser);
     CHECK(click(500,85)==Action::None);CHECK(settings.Options().page==2);
     CHECK(click(80,135)==Action::HeadRelativeMovement);
-    CHECK(click(80,181)==Action::WeaponLaser);
-    CHECK(click(80,227)==Action::CinemaMode);
+    CHECK(click(80,163)==Action::WeaponLaser);
+    CHECK(click(80,195)==Action::CinemaMode);
+    CHECK(click(80,227)==Action::TentacleControllerGuide);
+    CHECK(click(80,259)==Action::TentacleButtonThrow);
+    CHECK(click(550,275)==Action::None);
+    CHECK(settings.Open());
+    CHECK(click(550,298)==Action::None);
+    CHECK(!settings.Open());
     settings.Close();CHECK(!settings.OwnInput(true));
     settings.ShowEntry(true,head,space);CHECK(settings.Entry()&&!settings.Open());
     CHECK(!settings.OwnInput(true));CHECK(settings.Surface().cursor.height==80);

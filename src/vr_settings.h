@@ -31,7 +31,8 @@ inline bool Neutral(bool tracked,uint16_t buttons,float lt,float rt,float lx,flo
         leftGrip>=0 && rightGrip>=0 && leftGrip<=.15f && rightGrip<=.15f &&
         std::hypot(lx,ly)<=.15f && std::hypot(rx,ry)<=.15f;
 }
-enum class Action {None,NisToggle,NisLess,NisMore,Supersample,Voice,Text,HeadRelativeMovement,WeaponLaser,CinemaMode};
+enum class Action {None,NisToggle,NisLess,NisMore,Supersample,Voice,Text,HeadRelativeMovement,WeaponLaser,CinemaMode,
+    TentacleControllerGuide,TentacleButtonThrow};
 inline bool SupersampleFits(unsigned width,unsigned height,unsigned percent) {
     const uint64_t w=uint64_t(width)*percent/100,h=uint64_t(height)*percent/100;
     return w>0 && h>0 && w<=4096 && h<=4096 && w*h<=16000000;
@@ -44,11 +45,13 @@ struct Preferences {
     unsigned page=0,nisPercent=20,supersample=100,cinemaMode=0;
     bool nis=true,polishVoice=false,polishText=false,pending=false,failed=false;
     bool headRelativeMovement=false;
+    bool tentacleControllerGuide=false,tentacleButtonThrow=false;
     unsigned weaponLaser=0; // 0 Off, 1 Laser, 2 Dot; legacy WeaponLaser INI is fallback only
     uint64_t revision=1;
 };
 inline Rect TabRect(unsigned i){return {24+int(i)*200,66,192,42};}
 inline Rect SettingRect(unsigned i){return {24,120+int(i)*46,592,40};}
+inline Rect ControlRect(unsigned i){return {24,116+int(i)*32,592,30};}
 class Panel {
     d2vr_menu::Capture capture_;
     d2vr_menu::Navigation navigation_;
@@ -166,9 +169,10 @@ public:
             if(SettingRect(1).Contains(hit.x,hit.y))return Action::Text;
         }
         if(preferences_.page==2) {
-            if(SettingRect(0).Contains(hit.x,hit.y))return Action::HeadRelativeMovement;
-            if(SettingRect(1).Contains(hit.x,hit.y))return Action::WeaponLaser;
-            if(SettingRect(2).Contains(hit.x,hit.y))return Action::CinemaMode;
+            constexpr Action controls[]={Action::HeadRelativeMovement,Action::WeaponLaser,
+                Action::CinemaMode,Action::TentacleControllerGuide,Action::TentacleButtonThrow};
+            for(unsigned i=0;i<sizeof(controls)/sizeof(controls[0]);++i)
+                if(ControlRect(i).Contains(hit.x,hit.y))return controls[i];
         }
         return Action::None;
     }

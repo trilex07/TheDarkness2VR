@@ -4,9 +4,9 @@ static std::atomic<unsigned> g_vrCinemaMode{0};
 // dimensions are startup-only; no resize is attempted from controller polling.
 static int g_vrBaseWidth=0,g_vrBaseHeight=0,g_vrNisMode=2;
 static HANDLE g_vrLanguageHelper=nullptr;
-static bool VrWrite(const char* key,unsigned value) {
+static bool VrWrite(const char* key,unsigned value,const char* section="VRSettings") {
     char text[32];sprintf_s(text,"%u",value);
-    return g_activeIni[0] && WritePrivateProfileStringA("VRSettings",key,text,g_activeIni)!=FALSE;
+    return g_activeIni[0] && WritePrivateProfileStringA(section,key,text,g_activeIni)!=FALSE;
 }
 static void LoadVrPreferences(const char* ini) {
     auto& o=g_vrSettings.Options();
@@ -18,6 +18,10 @@ static void LoadVrPreferences(const char* ini) {
     o.supersample=GetPrivateProfileIntA("VRSettings","Supersampling",100,ini);
     if(o.supersample!=100 && o.supersample!=125 && o.supersample!=150)o.supersample=100;
     o.headRelativeMovement=GetPrivateProfileIntA("VRSettings","HeadRelativeMovement",0,ini)!=0;
+    o.tentacleControllerGuide=GetPrivateProfileIntA("Input","TentacleControllerGuide",0,ini)!=0;
+    o.tentacleButtonThrow=GetPrivateProfileIntA("Input","TentacleButtonThrow",0,ini)!=0;
+    g_tentacleControllerGuide=o.tentacleControllerGuide;
+    g_tentacleButtonThrow=o.tentacleButtonThrow;
     const unsigned legacyLaser=GetPrivateProfileIntA("VRSettings","WeaponLaser",0,ini)!=0;
     o.weaponLaser=GetPrivateProfileIntA("VRSettings","AimIndicator",legacyLaser,ini);
     if(o.weaponLaser>2)o.weaponLaser=0;
@@ -88,6 +92,16 @@ static void ApplyVrSettingsAction(d2vr_settings::Action action) {
     case Action::HeadRelativeMovement:o.headRelativeMovement=!o.headRelativeMovement;ok=VrWrite("HeadRelativeMovement",o.headRelativeMovement);break;
     case Action::WeaponLaser:o.weaponLaser=(o.weaponLaser+1)%3;ok=VrWrite("AimIndicator",o.weaponLaser);break;
     case Action::CinemaMode:o.cinemaMode=(o.cinemaMode+1)%3;ok=VrWrite("CinemaMode",o.cinemaMode);break;
+    case Action::TentacleControllerGuide:
+        o.tentacleControllerGuide=!o.tentacleControllerGuide;
+        ok=VrWrite("TentacleControllerGuide",o.tentacleControllerGuide,"Input");
+        if(ok)g_tentacleControllerGuide=o.tentacleControllerGuide;
+        break;
+    case Action::TentacleButtonThrow:
+        o.tentacleButtonThrow=!o.tentacleButtonThrow;
+        ok=VrWrite("TentacleButtonThrow",o.tentacleButtonThrow,"Input");
+        if(ok)g_tentacleButtonThrow=o.tentacleButtonThrow;
+        break;
     case Action::Voice:case Action::Text: {
         if(!StartVrLanguageHelper()){ok=false;break;}
         if(action==Action::Voice){o.polishVoice=!o.polishVoice;ok=VrWrite("PolishVoice",o.polishVoice);}

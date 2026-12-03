@@ -18,6 +18,7 @@ namespace d2vr_source_quality {enum class Mode{Supersample};}
 static auto g_sourceQualityMode=d2vr_source_quality::Mode::Supersample;
 static void Log(const char*,...){}
 static std::atomic<uint64_t> g_cinemaOverrideRequest{0};
+static std::atomic<bool> g_tentacleButtonThrow{false},g_tentacleControllerGuide{false};
 #include "../src/vr_settings_config.inl"
 int main(){
     using namespace d2vr_settings;
@@ -74,7 +75,29 @@ int main(){
         CHECK(WritePrivateProfileStringA("VRSettings","CinemaMode",invalid,g_activeIni));
         LoadVrPreferences(g_activeIni);CHECK(g_vrSettings.Options().cinemaMode==0 && g_vrCinemaMode.load()==0);
     }
+    CHECK(!g_tentacleControllerGuide.load()&&!g_tentacleButtonThrow.load());
+    CHECK(WritePrivateProfileStringA("Input","TentacleControllerGuide","1",g_activeIni));
+    LoadVrPreferences(g_activeIni);
+    CHECK(g_vrSettings.Options().tentacleControllerGuide&&g_tentacleControllerGuide.load());
+    CHECK(!g_vrSettings.Options().tentacleButtonThrow&&!g_tentacleButtonThrow.load());
+    ApplyVrSettingsAction(Action::TentacleButtonThrow);
+    CHECK(!g_vrSettings.Options().failed&&g_tentacleButtonThrow.load());
+    ApplyVrSettingsAction(Action::TentacleControllerGuide);
+    CHECK(!g_vrSettings.Options().failed&&!g_tentacleControllerGuide.load());
+    CHECK(GetPrivateProfileIntA("Input","TentacleControllerGuide",99,g_activeIni)==0);
+    CHECK(GetPrivateProfileIntA("Input","TentacleButtonThrow",99,g_activeIni)==1);
+    CHECK(GetPrivateProfileIntA("VRSettings","TentacleButtonThrow",99,g_activeIni)==99);
+    g_vrSettings.Options()={};LoadVrPreferences(g_activeIni);
+    CHECK(!g_vrSettings.Options().tentacleControllerGuide&&!g_tentacleControllerGuide.load());
+    CHECK(g_vrSettings.Options().tentacleButtonThrow&&g_tentacleButtonThrow.load());
+
     CHECK(DeleteFileA(g_activeIni));g_activeIni[0]=0;
+    ApplyVrSettingsAction(Action::TentacleControllerGuide);
+    CHECK(g_vrSettings.Options().failed);
+    CHECK(!g_vrSettings.Options().tentacleControllerGuide&&!g_tentacleControllerGuide.load());
+    ApplyVrSettingsAction(Action::TentacleButtonThrow);
+    CHECK(g_vrSettings.Options().failed);
+    CHECK(g_vrSettings.Options().tentacleButtonThrow&&g_tentacleButtonThrow.load());
     g_cinemaOverrideRequest=12345;
     ApplyVrSettingsAction(Action::CinemaMode);CHECK(g_vrSettings.Options().failed);
     CHECK(g_cinemaOverrideRequest.load()==12345);

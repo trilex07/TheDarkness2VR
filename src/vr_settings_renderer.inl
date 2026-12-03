@@ -92,7 +92,7 @@ struct VrSettingsRenderer {
         auto button=[&](Rect r,const wchar_t* name,bool selected=false) {
             const bool hover=pointer.visible && r.Contains(px,py);
             return Fill(r,hover?RGB(40,110,145):selected?RGB(28,82,100):RGB(42,50,66)) &&
-                Text(r.x+12,r.y+8,name);
+                Text(r.x+12,r.y+(r.h-24)/2,name);
         };
         if(entry) {
             if(!Text(210,24,L"VR settings"))return false;
@@ -112,11 +112,17 @@ struct VrSettingsRenderer {
                    !button(SettingRect(1),options.polishText?tr(L"[x] Polski tekst gry i menu VR",L"[x] Polish game text and VR menu"):tr(L"[ ] Polski tekst gry i menu VR",L"[ ] Polish game text and VR menu")) ||
                    !Text(28,222,tr(L"J\u0119zyk i supersampling: po restarcie gry.",L"Game language / supersampling: restart game.")))return false;
             } else {
-                if(!button(SettingRect(0),options.headRelativeMovement?tr(L"[x] Ruch wzgl\u0119dem g\u0142owy",L"[x] Head-relative movement"):tr(L"[ ] Ruch wzgl\u0119dem g\u0142owy",L"[ ] Head-relative movement")) ||
-                   !button(SettingRect(1),options.weaponLaser==2?tr(L"Celowanie: Punkt",L"Aim indicator: Dot"):options.weaponLaser==1?tr(L"Celowanie: Laser",L"Aim indicator: Laser"):tr(L"Celowanie: Wy\u0142.",L"Aim indicator: Off")) ||
-                   !button(SettingRect(2),options.cinemaMode==2?tr(L"Tryb: Kino (zapisany)",L"Mode: Cinema (saved)"):
+                if(!button(ControlRect(0),options.headRelativeMovement?tr(L"[x] Ruch wzgl\u0119dem g\u0142owy",L"[x] Head-relative movement"):tr(L"[ ] Ruch wzgl\u0119dem g\u0142owy",L"[ ] Head-relative movement")) ||
+                   !button(ControlRect(1),options.weaponLaser==2?tr(L"Celowanie: Punkt",L"Aim indicator: Dot"):options.weaponLaser==1?tr(L"Celowanie: Laser",L"Aim indicator: Laser"):tr(L"Celowanie: Wy\u0142.",L"Aim indicator: Off")) ||
+                   !button(ControlRect(2),options.cinemaMode==2?tr(L"Tryb: Kino (zapisany)",L"Mode: Cinema (saved)"):
                        options.cinemaMode==1?tr(L"Tryb: VR (zapisany)",L"Mode: VR (saved)"):
-                       tr(L"Tryb: Automatyczny",L"Mode: Automatic")))return false;
+                       tr(L"Tryb: Automatyczny",L"Mode: Automatic")) ||
+                   !button(ControlRect(3),options.tentacleControllerGuide?
+                       tr(L"[x] Celowanie mack\u0105 lew\u0105 r\u0119k\u0105",L"[x] Left-hand tentacle aiming guide"):
+                       tr(L"[ ] Celowanie mack\u0105 lew\u0105 r\u0119k\u0105",L"[ ] Left-hand tentacle aiming guide")) ||
+                   !button(ControlRect(4),options.tentacleButtonThrow?
+                       tr(L"[x] Rzut mack\u0105: L1 + L3",L"[x] Tentacle throw: L1 + L3"):
+                       tr(L"[ ] Rzut mack\u0105: L1 + L3",L"[ ] Tentacle throw: L1 + L3")))return false;
             }
             if(!Text(24,280,options.failed?tr(L"B\u0142\u0105d zapisu ustawie\u0144",L"Could not save/apply settings"):
                 options.pending?tr(L"Zapisano. Uruchom gr\u0119 ponownie.",L"Saved. Restart the game."):L"INSERT: VR settings") ||

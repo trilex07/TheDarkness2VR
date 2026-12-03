@@ -69,7 +69,9 @@ int main(){
     Reset();g_gazeGrab=true;PublishProtectedLeftAim(grip);
     Check(g_protectedAimRay.ray.valid && g_protectedAimRay.ray.direction[0]==1);
     Check(!ProtectedLeftGuidePose(guide));
-    g_tentacleControllerGuide=true;PublishProtectedLeftAim(grip);
+    g_tentacleControllerGuide=true;
+    Check(!ProtectedLeftGuidePose(guide)); // Wait for a controller-aim sample after enabling.
+    PublishProtectedLeftAim(grip);
     Check(g_protectedAimRay.ray.valid && g_protectedAimRay.ray.direction[0]==0 &&
         g_protectedAimRay.ray.direction[2]==1);
     Check(ProtectedLeftGuidePose(guide) && guide.position.x==g_hands[0].aim.position.x &&
