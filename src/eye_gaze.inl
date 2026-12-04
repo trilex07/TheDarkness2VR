@@ -176,7 +176,7 @@ static bool TentacleGazeWorldDirection(XrVector3f& direction) {
 // C4B690 (thiscall x,y client pixels: ClientToScreen, SetCursorPos when
 // acquired, stores +21C/+220). Runs only on the native window thread.
 struct MenuSurface { bool valid=false,submitted=false; XrPosef pose{}; float width=0,height=0; ULONGLONG time=0; XrSpace space=XR_NULL_HANDLE; uint64_t frame=0;
-    bool flashTexture=false; d2vr_flash_cursor::Image flashImage;
+    bool flashTexture=false,projectedViewport=false; d2vr_flash_cursor::Image flashImage;
 };
 static SRWLOCK g_menuSurfaceLock=SRWLOCK_INIT;
 static MenuSurface g_menuSurface;
@@ -256,6 +256,7 @@ static void RecordMenuSurface(const XrCompositionLayerQuad& quad,bool flashTextu
     MenuSurface s; s.valid=true; s.pose=quad.pose; s.width=quad.size.width; s.height=quad.size.height;
     s.time=GetTickCount64(); s.space=quad.space;
     s.frame=g_trackedFrame.id;
+    s.projectedViewport=projectedViewport;
     if(projectedViewport && g_srcW && g_srcH) {
         s.flashTexture=true;
         s.flashImage={int(g_srcW),int(g_srcH),0,0,1,1};

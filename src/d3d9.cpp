@@ -12,6 +12,8 @@
 #include <d3d9.h>
 #include "query_preload_pool.h"
 #include <d3d11.h>
+#include <d3d11_1.h>
+#include <wrl/client.h>
 #include "render_hook_cost.h"
 #include "stereo_transfer_worker.h"
 #include "isolated_eye_output.h"
@@ -6378,7 +6380,10 @@ bool CopyFrame(IDirect3DDevice9* dev) {
     return true;
 }
 
-static bool WriteTextureToSwapchain(XrSwapchain sc, ID3D11Texture2D** scImages, ID3D11Texture2D* srcTex) {
+#include "controller_menu_projection.inl"
+
+static bool WriteTextureToSwapchain(XrSwapchain sc, ID3D11Texture2D** scImages, ID3D11Texture2D* srcTex,
+                                    const XrCompositionLayerProjectionView* pointerView=nullptr) {
 #ifdef D2VR_MATCHED_CAPTURE
     d2vr_cpu_sync::Scope cpuSwapchain(d2vr_cpu_sync::XrSwapchainTotal);
 #endif
@@ -6408,7 +6413,14 @@ static bool WriteTextureToSwapchain(XrSwapchain sc, ID3D11Texture2D** scImages, 
         state.waited=true;state.publishable=state.publishable && waitResult==XR_SUCCESS;
     }
     const bool ok=state.publishable && state.index<g_scCount[eye] && scImages[state.index];
-    if(ok)g_ctx11->CopyResource(scImages[state.index],srcTex);
+    if(ok) {
+        g_ctx11->CopyResource(scImages[state.index],srcTex);
+#ifdef D2VR_MATCHED_CAPTURE
+        if(pointerView)DrawProjectedMenuPointer(scImages[state.index],eye,*pointerView);
+#else
+        (void)pointerView;
+#endif
+    }
     XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
     const XrResult releaseResult = xrReleaseSwapchainImage(sc, &ri);
     // Failed release retains the waited acquisition; retry release without a
@@ -6633,9 +6645,7 @@ void SubmitXR(IDirect3DDevice9* dev) {
                 matched_capture::Final(1,submitted[1]);
             }
 #endif
-            if (submitted[0] && submitted[1] &&
-                WriteTextureToSwapchain(g_swapchain[0], g_scImages[0], submitted[0]) &&
-                WriteTextureToSwapchain(g_swapchain[1], g_scImages[1], submitted[1])) {
+            if (submitted[0] && submitted[1]) {
                 // Clip-shift renders encode IPD in pixels; default layer pose is head center
                 // (OpenVR-style). Per-eye poses are optional (StereoLayerPose=1).
                 const XrPosef headSubmit = g_pairSubmitMetaValid ? g_pairSubmitHead
@@ -6659,6 +6669,13 @@ void SubmitXR(IDirect3DDevice9* dev) {
                     projViews[e].subImage.imageRect.offset = { 0, 0 };
                     projViews[e].subImage.imageRect.extent = { (int32_t)g_scW, (int32_t)g_scH };
                 }
+#ifdef D2VR_MATCHED_CAPTURE
+                if(!cinema && fs.shouldRender)RecordProjectedMenuSurface();
+#endif
+            }
+            if(submitted[0] && submitted[1] &&
+               WriteTextureToSwapchain(g_swapchain[0],g_scImages[0],submitted[0],cinema?nullptr:&projViews[0]) &&
+               WriteTextureToSwapchain(g_swapchain[1],g_scImages[1],submitted[1],cinema?nullptr:&projViews[1])) {
 #ifdef D2VR_MATCHED_CAPTURE
                 matched_capture::Submission(projViews);
 #endif
@@ -6860,7 +6877,7 @@ void SubmitXR(IDirect3DDevice9* dev) {
 
     ObserveNativeActionMovies(); // menus also exist before any 3D player view
 #ifdef D2VR_MATCHED_CAPTURE
-    if(layerCount && fs.shouldRender)RecordProjectedMenuSurface();
+    if(g_submitMode!=4 && layerCount && fs.shouldRender)RecordProjectedMenuSurface();
 #endif
     const uint32_t worldLayerCount=layerCount;
 #ifdef D2VR_MATCHED_CAPTURE

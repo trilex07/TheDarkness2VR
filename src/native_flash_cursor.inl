@@ -146,7 +146,13 @@ D2VR_MOUSE_DATA_GATE(NativeFlashMouseData,NativeFlashMouseDataImpl)
 
 static bool InstallNativeFlashCursor() {
     if(NativeFlashCursorInstalled())return true;
-    static bool attempted=false;if(!g_nativeFlashRayCursor || attempted)return false;attempted=true;
+    static bool attempted=false;
+    if(!g_nativeFlashRayCursor || attempted)return false;
+    DWORD pid=0;
+    if(GetForegroundWindow()!=g_renderSizeHwnd ||
+       GetWindowThreadProcessId(g_renderSizeHwnd,&pid)!=GetCurrentThreadId() ||
+       pid!=GetCurrentProcessId())return false;
+    attempted=true;
     bool valid=false;
     __try {
         valid=*(uint32_t*)(0xFDA6E8+0x148)==0x6D56B0 && *(uint32_t*)(0xFDA6E8+0x80)==0xCB70C0 &&
@@ -181,10 +187,7 @@ static bool InstallNativeFlashCursor() {
         // The isolated simulator and overlay-free games can own native input
         // directly. Borrow the exact intrusive mouse reference on the same
         // native window thread and revalidate the graph while it is retained.
-        DWORD pid=0;
-        if(GetForegroundWindow()!=g_renderSizeHwnd ||
-           GetWindowThreadProcessId(g_renderSizeHwnd,&pid)!=GetCurrentThreadId() ||
-           pid!=GetCurrentProcessId())return false;
+        if(GetForegroundWindow()!=g_renderSizeHwnd) {attempted=false;return false;}
         auto* mouse=RetainWorldMarkerReference(reinterpret_cast<void*>(input.mouseRef));
         if(!mouse)return false;
         d2vr_menu_native::Snapshot retained;

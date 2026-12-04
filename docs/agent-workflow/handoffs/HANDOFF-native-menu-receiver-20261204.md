@@ -62,3 +62,34 @@ The crane run used candidate SHA-256
 Evidence is in `simulator-20261204-gameplay-feedback`, including
 `gameplay-witness.log`, `melee-stroke-receipts.json`, `aim-dot-eyes-{0,1,2}.jpg`
 and `cleanup-verified.json`.
+
+## BrothelMain follow-up
+
+- The front-end keeps compositor quad hit testing and rendering. With
+  SubmitMode 4 gameplay menus, the pointer tip uses the same normalized Flash
+  hit and orthographic scaling as the menu pixels. The beam is drawn into the
+  acquired eye image before release. The pointer UV does not depend on the
+  runtime's separate quad projection.
+- The first diagnostic returned `E_INVALIDARG` for default RTV creation.
+  The runtime allocated `B8G8R8A8_TYPELESS` (90) for an sRGB swapchain (91).
+  Selecting an explicit sRGB RTV allowed both eyes to draw. The candidate
+  `28D75A37CF92A10A98A9ADE7B4E2514E2384B901A66EEFCC2DC74655FBAFE024`
+  uses the fixed view and defers native receiver installation until the
+  game window itself owns foreground. The latter avoids spending the only
+  attempt on a same-process startup window.
+- Simulator `pause-ray-typed-view` showed the tip on Options, Resume and
+  Relics in both eyes. Trigger opened the native Options movie (`flags=4`).
+  Options tip `(719.2,797.3)` matched across both submitted 1280 × 1400 eye
+  images. The 1,600 × 856 preview places the tips around `(449,487)` and
+  `(1249,487)`, on the highlighted labels. Physical headset acceptance is
+  pending.
+- `BROTHELMAIN.LEVEL` in the private Level Choose fixture loads Strong Silent
+  Type. The direct transition shows Venus handing Jackie the gun. The private
+  checkpoint (`23F406348F5462500ED8C6F6337725A0D2D757650B4C65B904C2B0084FA4B968`)
+  resumes the first playable hallway after the cutscene. The Darkling Execute
+  prompt is later, after Jackie reaches the stairs and hands off control.
+- The visual test against the first two hallway opponents confirmed native
+  RB/stick dispatch and a rendered strike after a head turn. The targets
+  showed no confirmed hit reaction or damage from those strikes. Use the same
+  checkpoint for a stationary enemy with a matched baseline and inspect the
+  native melee targeting path separately from gesture direction.
