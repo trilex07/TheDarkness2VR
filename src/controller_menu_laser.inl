@@ -10,7 +10,7 @@ static void RecordProjectedMenuSurface() {
     XrCompositionLayerQuad menu{XR_TYPE_COMPOSITION_LAYER_QUAD};
     menu.pose=pose;menu.space=g_xrSpace;
     menu.size={3.f*1.55f/g_nativeUiReferencePx,3.f*1.55f/g_nativeUiReferencePy};
-    RecordMenuSurface(menu); // same NativeCameraUiScale plane as the settings entry
+    RecordMenuSurface(menu,false,true); // full viewport on the NativeCameraUiScale plane
 #endif
 }
 static void AppendControllerMenuLaser(const XrCompositionLayerBaseHeader** layers,

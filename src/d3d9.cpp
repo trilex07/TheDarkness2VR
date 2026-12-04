@@ -222,7 +222,7 @@ float g_gazeThrowAssist=1.f;     // [EyeTracking] GazeThrowAssist (percent): gaz
 bool g_gazeMenu=false;            // [EyeTracking] GazeMenu: menu cursor follows the gaze (experimental, off: user 01:01)
 bool g_gazeWheel=true;            // [EyeTracking] GazeWheel: weapon wheel item under the gaze is selected
 bool g_gazeMenuForceCursor=true;  // [EyeTracking] GazeMenuForceCursor: put the top Flash movie in cursor mode while gazing
-bool g_nativeFlashRayCursor=false; // [Input] NativeFlashRayCursor: submitted Main quad -> native Flash event
+bool g_nativeFlashRayCursor=true; // [Input] NativeFlashRayCursor: submitted menu -> native Flash event
 int g_gazeMenuMode=2;             // [EyeTracking] GazeMenuMode: 2 relative mouse input (events), 1 native setter
 bool g_ammoHudEnabled=true;       // [Input] AmmoHud: magazine counter on the back of each armed hand
 bool g_crouchStickDown=true;      // [Input] CrouchStickDown: right stick Y -> jump/crouch flicks, never camera pitch
@@ -991,7 +991,7 @@ void LoadConfig() {
     g_gazeThrow = GetPrivateProfileIntA("EyeTracking", "GazeThrow", 1, chosenIni) != 0;
     g_gazeThrowAssist = std::min(100u,GetPrivateProfileIntA("EyeTracking", "GazeThrowAssist", 100, chosenIni))*.01f;
     g_gazeMenu = GetPrivateProfileIntA("EyeTracking", "GazeMenu", 0, chosenIni) != 0;
-    g_nativeFlashRayCursor = GetPrivateProfileIntA("Input", "NativeFlashRayCursor", 0, chosenIni) != 0;
+    g_nativeFlashRayCursor = GetPrivateProfileIntA("Input", "NativeFlashRayCursor", 1, chosenIni) != 0;
     g_gazeWheel = GetPrivateProfileIntA("EyeTracking", "GazeWheel", 1, chosenIni) != 0;
     g_gazeMenuMode = GetPrivateProfileIntA("EyeTracking", "GazeMenuMode", 2, chosenIni)==1 ? 1 : 2;
     g_gazeMenuForceCursor = GetPrivateProfileIntA("EyeTracking", "GazeMenuForceCursor", 1, chosenIni) != 0;
@@ -5115,6 +5115,15 @@ bool SyncOpenXRGamepad(XINPUT_STATE* out) {
     float lx = 0, ly = 0, rx = 0, ry = 0, lt = 0, rt = 0;
     const bool haveL = ReadVec2(g_actLeftStick, g_pathHandLeft, &lx, &ly);
     const bool haveR = ReadVec2(g_actRightStick, g_pathHandRight, &rx, &ry);
+#ifdef D2VR_MATCHED_CAPTURE
+    // A deliberate stick movement hands the native menu back to the gamepad.
+    // Keep that choice across submenus so a stationary ray cannot steal focus.
+    if(!NativeMenuPresentationActive() || NativeActionMovies()) {
+        g_nativeMenuPadActive.store(false,std::memory_order_relaxed);
+    } else if(!g_vrSettings.Open() && haveL && (std::abs(lx)>.55f || std::abs(ly)>.55f)) {
+        g_nativeMenuPadActive.store(true,std::memory_order_relaxed);
+    }
+#endif
     ReadFloat(g_actLeftTrig, g_pathHandLeft, &lt);
     ReadFloat(g_actRightTrig, g_pathHandRight, &rt);
 
@@ -5237,6 +5246,7 @@ bool SyncOpenXRGamepad(XINPUT_STATE* out) {
     if(g_recenterChord.modeToggle)ToggleCinemaForMinute("VR L3+R3 hold");
     if (g_recenterChord.suppress) gp.wButtons &= ~(XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB);
     ApplyWeaponWheel(gp); // wheel owns triggers/right stick while open; crouch flick; equip pulses
+    ApplyMenuTriggerConfirm(gp); // confirmed menus still own the trigger when Jackie input is unavailable
     ApplyUnarmedTriggerDpad(gp); // before gestures/throw/haptics so they see the rewritten triggers
 #ifdef D2VR_MATCHED_CAPTURE
     bool supportOwnsLeftGrip=false;
@@ -5446,6 +5456,11 @@ static WORD GestureButtons(const XINPUT_GAMEPAD& gp) {
     return buttons;
 }
 
+static XrVector3f HeadRelativeTentacleStroke(const XrPosef& head,const XrVector3f& velocity) {
+    const auto& q=head.orientation;
+    return RotVec({-q.x,-q.y,-q.z,q.w},velocity.x,velocity.y,velocity.z);
+}
+
 #ifdef D2VR_MATCHED_CAPTURE
 static void ApplyProtectedGestureActions(XINPUT_GAMEPAD& gp) {
     if(!g_protectedGestureActions) return;
@@ -5460,8 +5475,7 @@ static void ApplyProtectedGestureActions(XINPUT_GAMEPAD& gp) {
     // Stock tentacle gestures are directions in the visible head-attached
     // plane. A fixed level/recenter yaw loses side strokes after a head turn
     // and misclassifies vertical strokes when the head is tilted.
-    const auto& q=head.orientation;
-    const auto local=RotVec({-q.x,-q.y,-q.z,q.w},velocity.x,velocity.y,velocity.z);
+    const auto local=HeadRelativeTentacleStroke(head,{velocity.x,velocity.y,velocity.z});
     const auto out=g_protectedRightTentacle.Update(context,false,
         false,g_hands[1].gripValid,0,g_hands[1].squeeze,{},{},{local.x,local.y,local.z},
         g_trackedFrame.state.predictedDisplayTime*1e-9);
@@ -5478,9 +5492,8 @@ static void ApplyTentacleGestures(XINPUT_GAMEPAD& gp) {
     const XrViewStateFlags tracked=XR_VIEW_STATE_POSITION_TRACKED_BIT | XR_VIEW_STATE_ORIENTATION_TRACKED_BIT;
     const bool context=g_haveViews && g_in3DGameplayMode && (g_trackedFrame.flags & tracked)==tracked;
     const auto head=HeadCenterPose(g_eyePose[0],g_eyePose[1]);
-    const float yaw=ComputeHorizontalYaw(g_headGeometryReferenceValid ? g_headGeometryReference.orientation:head.orientation);
     const auto velocity=g_hands[1].motion.velocity;
-    const auto local=RotVec({0,-std::sin(yaw*.5f),0,std::cos(yaw*.5f)},velocity.x,velocity.y,velocity.z);
+    const auto local=HeadRelativeTentacleStroke(head,{velocity.x,velocity.y,velocity.z});
     const auto p=g_hands[0].grip.position;
     const auto aim=RotVec(g_hands[0].aim.orientation,0,0,-1);
     const bool wasPaused=g_tentacles.paused;

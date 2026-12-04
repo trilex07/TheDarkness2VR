@@ -182,6 +182,7 @@ static SRWLOCK g_menuSurfaceLock=SRWLOCK_INIT;
 static MenuSurface g_menuSurface;
 static std::atomic<uint64_t> g_controllerMenuCursorTime{0};
 static std::atomic<uint64_t> g_controllerMenuCursorXY{0};
+static std::atomic<bool> g_nativeMenuPadActive{false};
 #ifdef D2VR_MATCHED_CAPTURE
 static bool NativeFlashCursorInstalled();
 static bool NativeFlashCursorReady();
@@ -199,7 +200,8 @@ static bool ControllerMenuEligible() {
 }
 static bool ControllerMenuEnabled() {
     // Keep native pad navigation available if the opt-in cursor hook was refused.
-    return (!g_nativeFlashRayCursor || NativeFlashCursorInstalled()) && ControllerMenuEligible();
+    return !g_nativeMenuPadActive.load(std::memory_order_relaxed) &&
+        (!g_nativeFlashRayCursor || NativeFlashCursorInstalled()) && ControllerMenuEligible();
 }
 static bool ControllerMenuHit(const MenuSurface& source,d2vr_menu::Surface& surface,d2vr_menu::Hit& hit) {
     const auto now=GetTickCount64();
@@ -249,11 +251,15 @@ static bool MenuConfirmActiveThisFrame() {
     const uint64_t frame=(uint64_t(uint32_t(g_frameId))<<32)|uint32_t(g_backupFrameCounter);
     return d2vr_input::FrameBoolSnapshot::Read(key,frame,GetTickCount64(),50,ObserveMenuConfirmActive);
 }
-static void RecordMenuSurface(const XrCompositionLayerQuad& quad,bool flashTexture=false) {
+static void RecordMenuSurface(const XrCompositionLayerQuad& quad,bool flashTexture=false,
+                              bool projectedViewport=false) {
     MenuSurface s; s.valid=true; s.pose=quad.pose; s.width=quad.size.width; s.height=quad.size.height;
     s.time=GetTickCount64(); s.space=quad.space;
     s.frame=g_trackedFrame.id;
-    if(flashTexture && g_srcW && g_srcH && g_scW && g_scH) {
+    if(projectedViewport && g_srcW && g_srcH) {
+        s.flashTexture=true;
+        s.flashImage={int(g_srcW),int(g_srcH),0,0,1,1};
+    } else if(flashTexture && g_srcW && g_srcH && g_scW && g_scH) {
         const auto& r=quad.subImage.imageRect;
         if(r.offset.x>=0 && r.offset.y>=0 && r.extent.width>0 && r.extent.height>0 &&
            int64_t(r.offset.x)+r.extent.width<=g_scW && int64_t(r.offset.y)+r.extent.height<=g_scH) {
@@ -331,7 +337,9 @@ static void ApplyGazeMenuCursor() {
     if(gate && g_nativeFlashRayCursor && !NativeFlashCursorInstalled() && ControllerMenuEligible())
         InstallNativeFlashCursor();
     const bool controllerFeature=ControllerMenuEnabled();
-    const bool cursorFeature=controllerFeature || (!g_nativeFlashRayCursor && g_gazeMenu && g_eyeTrackingEnabled);
+    const bool cursorFeature=controllerFeature ||
+        (!g_nativeMenuPadActive.load(std::memory_order_relaxed) &&
+         !g_nativeFlashRayCursor && g_gazeMenu && g_eyeTrackingEnabled);
     // Headset 00:53: relative mouse moves reached the native cursor exactly,
     // yet nothing highlighted: the top movie had cursorRequested=0 (pad mode,
     // mouse ignored). Request the cursor the way the game's own setter B072E0

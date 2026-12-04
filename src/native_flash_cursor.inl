@@ -1,5 +1,5 @@
-// Opt-in Main-menu coordinate correction at the native movie's raw input
-// recipient, using a mouse instance published under its current native poll.
+// Correct menu coordinates at the native movie's raw input recipient,
+// using the admitted mouse instance on the native window thread.
 // No EXE/static-vtable, OS cursor/clamp, button or viewport mutation.
 #include "native_view_code_clone.h"
 #include "native_view_instance.h"
@@ -22,7 +22,9 @@ static bool FlashRead(uint32_t address,uint32_t& value) {
 static bool FlashRayPoint(uintptr_t movie,d2vr_flash_cursor::Point& point,
                           d2vr_flash_cursor::Point* raw=nullptr,uint32_t borrowedMouse=0) {
     if(!g_nativeFlashRayCursor || !ControllerMenuEnabled() ||
-       !(NativeVrMenuFlags()&d2vr_action_movies::Main) || GetForegroundWindow()!=g_renderSizeHwnd)return false;
+       !(NativeVrMenuFlags()&(d2vr_action_movies::Main|d2vr_action_movies::Options|
+                            d2vr_action_movies::Pause|d2vr_action_movies::Talents)) ||
+       GetForegroundWindow()!=g_renderSizeHwnd)return false;
     DWORD pid=0;
     if(GetWindowThreadProcessId(g_renderSizeHwnd,&pid)!=GetCurrentThreadId() || pid!=GetCurrentProcessId())return false;
     d2vr_menu_native::TopMovieSnapshot top;
@@ -164,14 +166,39 @@ static bool InstallNativeFlashCursor() {
     d2vr_menu_native::Snapshot input;
     const auto framework=uint32_t(GetWindowLongPtrW(g_renderSizeHwnd,GWLP_USERDATA));
     const auto owned=uint32_t(reinterpret_cast<uintptr_t>(g_nativeViewTables[0].Table()));
-    if(!d2vr_menu_native::Observe(uint32_t(reinterpret_cast<uintptr_t>(g_renderSizeHwnd)),framework,
-        FlashRead,input,owned) || !g_nativeFlashMouseTable.Prepare(reinterpret_cast<void**>(0xFC00C8),30,27,
-        reinterpret_cast<void*>(&NativeFlashMousePosition),g_nativeImageGuard) ||
-        !g_nativeFlashMouseAPI.Start(reinterpret_cast<d2vr_menu_external::GetData>(input.getData),
-        NativeFlashMouseData,g_nativeImageGuard)) {
-        Log("[NativeFlashRayCursor] REFUSED: external Steam COM method/private owner table admission");return false;
+    d2vr_menu_native::Refusal refusal;
+    const auto window=uint32_t(reinterpret_cast<uintptr_t>(g_renderSizeHwnd));
+    if(!d2vr_menu_native::Observe(window,framework,FlashRead,input,owned,&refusal)) {
+        Log("[NativeFlashRayCursor] REFUSED: input receiver at %s",refusal.stage);return false;
+    }
+    if(!g_nativeFlashMouseTable.Prepare(reinterpret_cast<void**>(0xFC00C8),30,27,
+        reinterpret_cast<void*>(&NativeFlashMousePosition),g_nativeImageGuard)) {
+        Log("[NativeFlashRayCursor] REFUSED: private mouse table");return false;
+    }
+    const bool external=g_nativeFlashMouseAPI.Start(reinterpret_cast<d2vr_menu_external::GetData>(input.getData),
+        NativeFlashMouseData,g_nativeImageGuard);
+    if(!external) {
+        // The isolated simulator and overlay-free games can own native input
+        // directly. Borrow the exact intrusive mouse reference on the same
+        // native window thread and revalidate the graph while it is retained.
+        DWORD pid=0;
+        if(GetForegroundWindow()!=g_renderSizeHwnd ||
+           GetWindowThreadProcessId(g_renderSizeHwnd,&pid)!=GetCurrentThreadId() ||
+           pid!=GetCurrentProcessId())return false;
+        auto* mouse=RetainWorldMarkerReference(reinterpret_cast<void*>(input.mouseRef));
+        if(!mouse)return false;
+        d2vr_menu_native::Snapshot retained;
+        const bool admitted=reinterpret_cast<uintptr_t>(mouse)==input.mouse &&
+            d2vr_menu_native::Observe(window,framework,FlashRead,retained,owned) && retained==input &&
+            g_nativeFlashMouseTable.Publish(mouse,g_nativeImageGuard);
+        ReleaseSelectedLocalPlayer(input.mouseRef);
+        if(!admitted) {
+            Log("[NativeFlashRayCursor] REFUSED: retained native mouse receiver");return false;
+        }
+        Log("[NativeFlashRayCursor] retained native mouse receiver ready");
     }
     g_nativeFlashCursorInstalled.store(true,std::memory_order_release);
-    Log("[NativeFlashRayCursor] external Steam COM route ready: borrowed9A5E70 -> private mouse getter -> CB7259 raw event; native transforms/buttons/OS clamp unchanged");
+    Log("[NativeFlashRayCursor] route ready: %s -> private mouse getter -> CB7259 raw event",
+        external ? "Steam COM poll" : "native window receiver");
     return true;
 }

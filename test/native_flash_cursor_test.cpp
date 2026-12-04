@@ -58,7 +58,7 @@ static unsigned g_eyeCacheW=1280,g_eyeCacheH=1400;
 struct Hand {XrPosef aim{};};static Hand g_hands[2];
 struct OwnedTable {void* Table(){return reinterpret_cast<void*>(0x44440);}};static OwnedTable g_nativeViewTables[1];
 static bool ControllerMenuEnabled(){return controllerEnabled;}
-namespace d2vr_action_movies {enum {Main=1};}
+#include "../src/native_action_movies.h"
 static unsigned phase=1;static unsigned NativeVrMenuFlags(){return phase;}
 static uint64_t tick=10000;
 static bool ownThread=true;
@@ -195,7 +195,11 @@ int main(int argc,char** argv) {
     Check(*reinterpret_cast<int*>(playerStorage+0x50)==0x35,"native buttons preserved");
     position(playerStorage,p.x,p.y,0xA6);Check(events==1,"unchanged point no extra MOVE");
     Check(*reinterpret_cast<int*>(playerStorage+0x50)==0xA6,"native button-only transition preserved");
-    g_nativeFlashRayCursor=false;Refuses("default OFF preserves native result");Setup();
+    phase=d2vr_action_movies::Options;
+    p=Hook();Check(p.x==666 && p.y==509,"Options uses the verified Flash viewport");Setup();
+    phase=d2vr_action_movies::Pause;
+    p=Hook();Check(p.x==666 && p.y==509,"Pause uses the verified Flash viewport");Setup();
+    g_nativeFlashRayCursor=false;Refuses("explicit legacy mode preserves native result");Setup();
     controllerEnabled=false;Refuses("tracking/context refusal");Setup();
     phase=2;Refuses("Title not Main");Setup();
     phase=0;Refuses("world not Main");Setup();

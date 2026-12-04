@@ -503,7 +503,6 @@ static uint16_t PhysicalAButton() {
     return ReadPadSetting("AButton","X",XINPUT_GAMEPAD_X);
 }
 
-static void ApplyMenuTriggerConfirm(XINPUT_GAMEPAD& gp);
 static void ResetWeaponWheelInput();
 // After the recenter chord, before trigger/gesture rewriting.
 static void ApplyWeaponWheel(XINPUT_GAMEPAD& gp) {
@@ -561,7 +560,6 @@ static void ApplyWeaponWheel(XINPUT_GAMEPAD& gp) {
                 loadout.loadout.hand[0],loadout.loadout.hand[1],(int)fresh);
         gp.wButtons|=g_wheelEquip.Bits(now);
     }
-    ApplyMenuTriggerConfirm(gp);
     if(g_crouchStickDown) {
         // Head owns pitch: right stick Y never reaches the game in gameplay.
         const float x=gp.sThumbRX/32767.f, y=gp.sThumbRY/32767.f;
@@ -587,9 +585,12 @@ static void ApplyMenuTriggerConfirm(XINPUT_GAMEPAD& gp) {
     static bool lastWorld=false;
     static LONG lastManager=0;
     const LONG manager=g_nativeRegionManager;
-    if(lastWorld!=g_in3DGameplayMode || lastManager!=manager) menu=false;
+    if(lastWorld!=g_in3DGameplayMode || lastManager!=manager) menu=confirmed=false;
     lastWorld=g_in3DGameplayMode; lastManager=manager;
-    if(down && !wasDown) menu=MenuConfirmActive(); // one verified snapshot per press
+    if(down && !wasDown) {
+        const bool pauseMovie=(NativeVrMenuFlags()&d2vr_action_movies::Pause)!=0;
+        menu=MenuConfirmActive() && (pauseMovie || !NativeActionMovies());
+    }
     if(down && !wasDown) Log("[R2Route] menu=%d world=%d inputContext=%d stickY=%d buttonsBefore=0x%04X",
         int(menu),int(g_in3DGameplayMode),int(g_inputContext),int(gp.sThumbRY),unsigned(gp.wButtons));
     wasDown=down;
