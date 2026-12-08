@@ -5,6 +5,7 @@ static d2vr_native_clone::Code g_throwTargetCode;
 struct ThrowTargetScope {
     DWORD camera=0;
     ULONGLONG sequence=0;
+    float best=(std::numeric_limits<float>::max)(); // smallest 1-cos(angle) among native candidates
     __declspec(align(16)) float ray[16]{};
 };
 static thread_local ThrowTargetScope* g_throwTargetScope=nullptr;
@@ -48,8 +49,11 @@ static void __cdecl SortThrowTargets(BYTE* first,BYTE* last,int depth,unsigned p
     const auto scope=g_throwTargetScope;
     if(scope && last>=first && (last-first)%0x30==0 && (last-first)/0x30<=4096) {
         for(auto p=first;p<last;p+=0x30)
-            *reinterpret_cast<float*>(p)=d2vr_throw_target::Score(scope->ray+12,scope->ray+8,
-                                                               reinterpret_cast<float*>(p+0x10));
+        {
+            const float score=d2vr_throw_target::Score(scope->ray+12,scope->ray+8,reinterpret_cast<float*>(p+0x10));
+            *reinterpret_cast<float*>(p)=score;
+            if(score<scope->best)scope->best=score;
+        }
     }
     g_throwTargetSort(first,last,depth,predicate);
 }
@@ -72,7 +76,7 @@ static void* __fastcall QueryThrowTarget(void* fire,void*,void* result,void* ava
     NativeThrowToken token;
     AcquireSRWLockShared(&g_nativeThrowLock);token=g_nativeThrowToken;ReleaseSRWLockShared(&g_nativeThrowLock);
     ThrowTargetScope scope;
-    const bool scoped=g_throwTargetAssist && !token.buttonThrow && !g_throwTargetScope && token.until>GetTickCount64() &&
+    const bool scoped=g_throwTargetAssist && g_throwTargetConeDeg>0.f && !token.buttonThrow && !g_throwTargetScope && token.until>GetTickCount64() &&
         token.fire==DWORD(reinterpret_cast<uintptr_t>(fire)) && ProtectedThrowFireOwned(fire) &&
         GetCurrentThreadId()==g_renderThreadId &&
         NativeThrowFireOwnerMatches(reinterpret_cast<void*>(token.camera),token.inventory,fire,0xFFC7C0,true) &&
@@ -82,16 +86,21 @@ static void* __fastcall QueryThrowTarget(void* fire,void*,void* result,void* ava
     auto previous=g_throwTargetScope;
     if(scoped)g_throwTargetScope=&scope;
     void* answer=nullptr;
-    __try {answer=query(fire,result,avatarReference,scoped ? 12.f : cone,range,flags,detail,mode);}
+    __try {answer=query(fire,result,avatarReference,scoped ? g_throwTargetConeDeg : cone,range,flags,detail,mode);}
     __finally {g_throwTargetScope=previous;}
     if(scoped) {
         // CB0040 returns the result slot. Its value is the retained reference
         // used by 84BBA0, and only that reference contains the avatar pointer.
-        const bool selected=answer && answer==result && ThrowTargetNpc(*static_cast<void**>(answer));
+        // Only a sorted candidate inside the cone counts. Script-forced picks
+        // (no sort) or out-of-cone fallbacks are dropped so the aim ray wins.
+        const float limit=1.f-std::cos(g_throwTargetConeDeg*0.0174532925f);
+        const bool selected=answer && answer==result && ThrowTargetNpc(*static_cast<void**>(answer)) &&
+            scope.best<=limit;
         AcquireSRWLockExclusive(&g_nativeThrowLock);
         if(g_nativeThrowToken.sequence==scope.sequence)g_nativeThrowToken.targetSelected=selected;
         ReleaseSRWLockExclusive(&g_nativeThrowLock);
-        Log("[ThrowTarget] request=%llu nativeTarget=%d cone=12deg angular priority; native visibility/trajectory retained",scope.sequence,int(selected));
+        Log("[ThrowTarget] request=%llu nativeTarget=%d cone=%.0fdeg bestAngle=%.1fdeg; unselected throws follow the aim ray",scope.sequence,int(selected),
+            g_throwTargetConeDeg,scope.best<=2.f ? std::acos(std::max(-1.f,1.f-scope.best))*57.29578f : -1.f);
     }
     return answer;
 }

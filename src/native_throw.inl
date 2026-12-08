@@ -115,6 +115,12 @@ static void PublishNativeThrow(bool context,bool newGrab,bool requested,d2vr_inp
         token.swingElevationValid=!buttonThrow && std::isfinite(swingSpeed) && swingSpeed>=.8f && swingSpeed<=15.f;
         if(token.swingElevationValid)token.swingElevation=velocity.y/swingSpeed;
         token.until=GetTickCount64()+650;
+    } else {
+        // Unarmed release = stock camera throw with stock auto-aim. Record which gate refused.
+        const bool copied=CopyNativeGameplay(sample);
+        Log("[NativeThrow] unarmed: enabled=%d direction=%d copied=%d grabFire=%p grabEntity=%p alternate=%d character=%p button=%d",
+            int(enabled),int(directionValid),int(copied),(void*)(copied?sample.grabFire:0),(void*)(copied?sample.grabEntity:0),
+            int(copied && sample.alternateHeldTarget),(void*)character,int(buttonThrow));
     }
     AcquireSRWLockExclusive(&g_nativeThrowLock);
     token.sequence=++g_nativeThrowSequence;
@@ -136,7 +142,7 @@ static bool TryNativeThrowVelocity(void* self,float velocity[4],DWORD cameraVT=0
     float original[4],speed=0;
     const bool solverElevation=g_throwSolverFailElevation && token.targetSolverFailed &&
         !token.targetApplied && token.swingElevationValid;
-    const bool swingFallback=!token.buttonThrow && g_throwTargetAssist && !token.targetApplied && !solverElevation;
+    const bool swingFallback=g_throwStrokeFallback && !token.buttonThrow && g_throwTargetAssist && !token.targetApplied && !solverElevation;
     const float* releaseDirection=swingFallback ? token.swingDirection : token.direction;
     __try {
         if(!NativeThrowFireOwnerMatches((void*)token.camera,token.inventory,self,cameraVT,protectedPath))return false;

@@ -217,6 +217,8 @@ bool g_gazeDotEnabled=false;      // [EyeTracking] GazeDot: debug ring at the ga
 bool g_gazeGrab=true;             // [EyeTracking] GazeGrab: tentacle grab acquires the gazed target
 bool g_throwTargetAssist=true;
 static bool g_deferredGripRetry=false; // [Input] DeferredGripRetry, protected path only
+static bool g_throwStrokeFallback=false; // [Input] ThrowStrokeFallback: untargeted throw follows the swing (old) instead of aim
+static float g_throwTargetConeDeg=5.f;    // [Input] ThrowTargetConeDeg: target assist cone around aim, 0 = no target snap
 static std::atomic<bool> g_tentacleButtonThrow{false},g_tentacleControllerGuide{false};
 static bool g_throwSolverFailElevation=false; // [Input] ThrowSolverFailElevation, default OFF
 bool g_gazeThrow=true;            // [EyeTracking] GazeThrow: thrown objects fly towards the gaze
@@ -990,6 +992,9 @@ void LoadConfig() {
     g_deferredGripRetry = GetPrivateProfileIntA("Input", "DeferredGripRetry", 0, chosenIni) != 0;
     Log("[DeferredGripRetry] enabled=%d; new edge only, native650ms grace retained",int(g_deferredGripRetry));
     g_throwSolverFailElevation = GetPrivateProfileIntA("Input", "ThrowSolverFailElevation", 0, chosenIni) != 0;
+    g_throwStrokeFallback = GetPrivateProfileIntA("Input", "ThrowStrokeFallback", 0, chosenIni) != 0;
+    g_throwTargetConeDeg = float(std::min(12u,(unsigned)GetPrivateProfileIntA("Input", "ThrowTargetConeDeg", 5, chosenIni)));
+    Log("[ThrowAim] targetAssist=%d coneDeg=%.0f strokeFallback=%d (untargeted throws follow aim unless strokeFallback=1)",int(g_throwTargetAssist),g_throwTargetConeDeg,int(g_throwStrokeFallback));
     g_gazeThrow = GetPrivateProfileIntA("EyeTracking", "GazeThrow", 1, chosenIni) != 0;
     g_gazeThrowAssist = std::min(100u,GetPrivateProfileIntA("EyeTracking", "GazeThrowAssist", 100, chosenIni))*.01f;
     g_gazeMenu = GetPrivateProfileIntA("EyeTracking", "GazeMenu", 0, chosenIni) != 0;
@@ -5485,7 +5490,19 @@ static void ApplyProtectedGestureActions(XINPUT_GAMEPAD& gp) {
     if(out.ownsRightStick) {
         gp.sThumbRX=StickShort(out.slashX); gp.sThumbRY=StickShort(out.slashY);
     }
-    if(out.slash) Log("[ProtectedGesture] current-head planar right stroke -> stock RB + stick; native aim/throw/pose hooks OFF");
+    if(out.slash) {
+        // The stock slash strikes along the game camera, which stays at the
+        // recenter reference. Log how far the head looks away from it.
+        float yaw=0,pitch=0;
+        if(g_headGeometryReferenceValid) {
+            const auto& q=g_headGeometryReference.orientation;
+            const auto hf=RotVec(head.orientation,0,0,-1);
+            const auto l=RotVec(XrQuaternionf{-q.x,-q.y,-q.z,q.w},hf.x,hf.y,hf.z);
+            yaw=std::atan2(l.x,-l.z)*57.29578f; pitch=std::asin(std::max(-1.f,std::min(1.f,l.y)))*57.29578f;
+        }
+        Log("[ProtectedGesture] right stroke -> stock RB + stick dir=(%.2f,%.2f); head vs game-camera yaw=%.1f pitch=%.1f deg (ref=%d)",
+            out.slashX,out.slashY,yaw,pitch,int(g_headGeometryReferenceValid));
+    }
 }
 #endif
 

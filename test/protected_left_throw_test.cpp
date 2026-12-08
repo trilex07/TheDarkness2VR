@@ -65,6 +65,9 @@ static bool CopyNativeGameplay(NativeGameplaySample& sample){return copyOK && Co
 #include "d2vr_protected_throw_types.inl"
 static thread_local ThrowTargetScope* g_throwTargetScope=nullptr;
 static bool g_throwTargetAssist=false;
+static bool g_throwStrokeFallback=true; // fixture keeps the 2026-11-28 stroke route
+static float g_throwTargetConeDeg=12.f;
+static float offAxisDeg=0.f;
 using ThrowTargetTypeCheck=bool(__thiscall*)(void*,const void*);
 static ThrowTargetTypeCheck g_throwTargetTypeCheck=nullptr;
 using ThrowTargetFilter=bool(__thiscall*)(void*,void*,void*,int,int,unsigned,const float*);
@@ -251,6 +254,15 @@ static void* __fastcall FakeQuery(void* self,void*,void* result,void*,float cone
         CHECK(std::fabs(ray[8]-g_nativeThrowToken.direction[0])<1e-5f &&
               std::fabs(ray[10]-g_nativeThrowToken.direction[2])<1e-5f);
         if(queryThrows)RaiseException(0xE0001234,0,0,nullptr);
+        if(targetFound) { // one native candidate: on the aim axis, or offAxisDeg away from it
+            __declspec(align(16)) BYTE record[0x30]{};float* point=reinterpret_cast<float*>(record+0x10);
+            const float c=std::cos(offAxisDeg*0.0174532925f),sn=std::sin(offAxisDeg*0.0174532925f);
+            const float side[3]={ray[10],0.f,-ray[8]}; // horizontal perpendicular of the aim
+            const float sl=std::sqrt(side[0]*side[0]+side[2]*side[2]);
+            for(int i=0;i<3;++i)point[i]=ray[12+i]+10.f*(c*ray[8+i]+(sl>1e-6f?sn*side[i]/sl:0.f));
+            const auto stockSort=g_throwTargetSort;g_throwTargetSort=[](BYTE*,BYTE*,int,unsigned){};
+            SortThrowTargets(record,record+0x30,0,0);g_throwTargetSort=stockSort;
+        }
     }
     queryTargetRef.object=avatar;
     *static_cast<void**>(result)=targetFound ? &queryTargetRef : &queryEmptyRef;
@@ -318,6 +330,12 @@ static void TargetCases() {
     void* result=nullptr;targetFound=true;
     QueryThrowTarget(fire,nullptr,&result,nullptr,45,100,1,nullptr,1);
     CHECK(queryScoped && !g_throwTargetScope && g_nativeThrowToken.targetSelected);
+    { // a candidate outside the configured cone must not capture the throw
+        const auto saved=g_nativeThrowToken;offAxisDeg=20.f;g_nativeThrowToken.targetSelected=false;
+        QueryThrowTarget(fire,nullptr,&result,nullptr,45,100,1,nullptr,1);
+        CHECK(queryScoped && !g_nativeThrowToken.targetSelected);
+        offAxisDeg=0.f;g_nativeThrowToken=saved;
+    }
     CHECK(!g_nativeThrowToken.targetApplied);
     MarkThrowTargetTrajectory(fire,0);CHECK(!g_nativeThrowToken.targetApplied);
     MarkThrowTargetTrajectory(entity,1);CHECK(!g_nativeThrowToken.targetApplied);
