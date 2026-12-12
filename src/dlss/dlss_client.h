@@ -52,8 +52,11 @@ public:
     bool build(int eye, uint32_t w, uint32_t h, uint32_t ow, uint32_t oh, DXGI_FORMAT colorFormat,
                int preset, char* why, size_t cap);
     bool evaluate(ID3D11DeviceContext* ctx, int eye, const EyeInputs& in, char* why, size_t cap);
+    bool stage_guides(ID3D11DeviceContext*, int, EyeInputs&);
+    bool evaluate_pair(ID3D11DeviceContext* ctx, const EyeInputs in[2], char* why, size_t cap);
     ID3D11ShaderResourceView* output(int eye) const;
     ID3D11Texture2D* output_texture(int eye) const;
+    ID3D11Texture2D* color_input_texture(int eye) const;
     bool built(int eye, uint32_t w, uint32_t h, uint32_t ow, uint32_t oh, DXGI_FORMAT colorFormat) const;
     bool running() const;
     uint32_t helper_pid() const;

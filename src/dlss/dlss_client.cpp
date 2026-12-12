@@ -312,7 +312,7 @@ bool Client::evaluate(ID3D11DeviceContext* ctx, int e, const EyeInputs& in, char
     ID3D11DeviceContext4* c4 = nullptr;
     if (FAILED(ctx->QueryInterface(__uuidof(ID3D11DeviceContext4), (void**)&c4)) || !c4) { put(why, cap, "ID3D11DeviceContext4 unavailable"); return false; }
     const double t0 = now_ms();
-    ctx->CopyResource(eye->tex[Color], in.color);
+    if (in.color != eye->tex[Color]) ctx->CopyResource(eye->tex[Color], in.color);
     ctx->CopyResource(eye->tex[Depth], in.depth);
     ctx->CopyResource(eye->tex[Motion], in.motion);
     if (in.bias) ctx->CopyResource(eye->tex[Bias], in.bias);
@@ -351,11 +351,122 @@ bool Client::evaluate(ID3D11DeviceContext* ctx, int e, const EyeInputs& in, char
     return true;
 }
 
+// Preserve each eye before the guide generator reuses its scratch textures.
+bool Client::stage_guides(ID3D11DeviceContext* ctx, int e, EyeInputs& in) {
+    if (!running_ || !ctx || e < 0 || e > 1 || !eyes_[e] || !eyes_[e]->ready || !in.depth || !in.motion) return false;
+    auto* eye = eyes_[e];
+    ctx->CopyResource(eye->tex[Depth],in.depth);
+    ctx->CopyResource(eye->tex[Motion],in.motion);
+    in.depth = eye->tex[Depth]; in.motion = eye->tex[Motion];
+    if (in.bias) { ctx->CopyResource(eye->tex[Bias],in.bias); in.bias=eye->tex[Bias]; }
+    return true;
+}
+
+bool Client::evaluate_pair(ID3D11DeviceContext* ctx, const EyeInputs in[2], char* why, size_t cap) {
+    if (!running_) { put(why, cap, "helper not running"); return false; }
+    if (!ctx) { put(why, cap, "missing context"); return false; }
+    for (int e = 0; e < 2; ++e) {
+        if (!eyes_[e] || !eyes_[e]->ready) { put(why, cap, "eye %d not built", e); return false; }
+        if (!in[e].color || !in[e].depth || !in[e].motion) { put(why, cap, "missing input"); return false; }
+    }
+    ID3D11DeviceContext4* c4 = nullptr;
+    if (FAILED(ctx->QueryInterface(__uuidof(ID3D11DeviceContext4), (void**)&c4)) || !c4) {
+        put(why, cap, "ID3D11DeviceContext4 unavailable");
+        return false;
+    }
+    const double t0 = now_ms();
+    Frame f[2]{};
+    uint64_t values[2]{};
+    for (int e = 0; e < 2; ++e) {
+        Eye* eye = eyes_[e];
+        if (in[e].color != eye->tex[Color]) ctx->CopyResource(eye->tex[Color], in[e].color);
+        if (in[e].depth != eye->tex[Depth]) ctx->CopyResource(eye->tex[Depth], in[e].depth);
+        if (in[e].motion != eye->tex[Motion]) ctx->CopyResource(eye->tex[Motion], in[e].motion);
+        if (in[e].bias && in[e].bias != eye->tex[Bias]) ctx->CopyResource(eye->tex[Bias], in[e].bias);
+        if (in[e].afterCopy) in[e].afterCopy(ctx);
+        const uint64_t v = ++eye->value;
+        values[e] = v;
+        const HRESULT hr = c4->Signal(eye->in, v);
+        if (FAILED(hr)) {
+            c4->Release();
+            fail("Signal(in eye %d) 0x%08lX", e, (unsigned long)hr);
+            put(why, cap, "signal failed");
+            return false;
+        }
+        f[e].eye = (uint32_t)e;
+        f[e].value = v;
+        f[e].reset = (in[e].reset || v == 1) ? 1u : 0u;
+        f[e].jitterX = in[e].jitterX;
+        f[e].jitterY = in[e].jitterY;
+        f[e].mvScaleX = in[e].mvSign * (float)eye->w;
+        f[e].mvScaleY = in[e].mvSign * (float)eye->h;
+        f[e].sharpness = in[e].sharpness;
+        f[e].useBias = in[e].bias ? 1u : 0u;
+        f[e].frameTimeMs = in[e].frameTimeMs;
+        f[e].fovY = in[e].fovY;
+        f[e].metersPerUnit = in[e].metersPerUnit;
+    }
+    ctx->Flush();
+    const uint8_t tag = TagFrame;
+    for (int e = 0; e < 2; ++e) {
+        if (!send(&tag, 1, kFrameMs) || !send(&f[e], sizeof(f[e]), kFrameMs)) {
+            c4->Release();
+            fail("eye %d frame %llu: send failed", e, (unsigned long long)values[e]);
+            put(why, cap, "the helper stopped answering");
+            return false;
+        }
+    }
+    FrameAck ack[2]{};
+    for (int e = 0; e < 2; ++e) {
+        if (!recv(&ack[e], sizeof(ack[e]), kFrameMs)) {
+            c4->Release();
+            fail("eye %d frame %llu: the helper did not answer in %u ms", e, (unsigned long long)values[e], kFrameMs);
+            put(why, cap, "the helper stopped answering");
+            return false;
+        }
+        if (ack[e].eye != (uint32_t)e || ack[e].value != values[e]) {
+            c4->Release();
+            fail("eye %d frame %llu: answer for eye %u frame %llu (desynchronised)", e, (unsigned long long)values[e],
+                 ack[e].eye, (unsigned long long)ack[e].value);
+            put(why, cap, "desynchronised");
+            return false;
+        }
+    }
+    for (int e = 0; e < 2; ++e) {
+        const HRESULT hr = c4->Wait(eyes_[e]->out, values[e]);
+        if (FAILED(hr)) {
+            c4->Release();
+            fail("Wait(out eye %d) 0x%08lX", e, (unsigned long)hr);
+            put(why, cap, "wait failed");
+            return false;
+        }
+    }
+    c4->Release();
+    const double halfMs = 0.5 * (now_ms() - t0);
+    for (int e = 0; e < 2; ++e) {
+        stats.cpuMsSum[e] += halfMs;
+        if (halfMs > stats.cpuMsMax[e]) stats.cpuMsMax[e] = halfMs;
+        if (ack[e].gpuMs >= 0) { stats.gpuMsSum[e] += ack[e].gpuMs; ++stats.gpuN[e]; }
+    }
+    for (int e = 0; e < 2; ++e) {
+        if (!ack[e].ok) {
+            ++stats.refused[e];
+            put(why, cap, "%s refused the evaluate (0x%08X)", backend_ == BackendFsr ? "FSR" : "NGX", ack[e].ngxResult);
+            return false;
+        }
+        ++stats.frames[e];
+    }
+    return true;
+}
+
 ID3D11ShaderResourceView* Client::output(int e) const {
     return (e == 0 || e == 1) && eyes_[e] ? eyes_[e]->outSrv : nullptr;
 }
 ID3D11Texture2D* Client::output_texture(int e) const {
     return (e == 0 || e == 1) && eyes_[e] ? eyes_[e]->tex[Output] : nullptr;
+}
+ID3D11Texture2D* Client::color_input_texture(int e) const {
+    return (e == 0 || e == 1) && eyes_[e] ? eyes_[e]->tex[Color] : nullptr;
 }
 
 void Client::stop() {

@@ -13,6 +13,7 @@
 //   DlssBackend:      0=DLSS (NGX), 1=FSR (FidelityFX API)
 //   DlssObjectMotion: 1=enable experimental 8x8 tile + 3x3 patch block-matching motion pass (default 0)
 //   DlssBiasMask:     1=enable current-color disagreement bias mask (default 0)
+static bool g_dlaaPair = false;  // [Render] DlssStereoBatch=1
 static int g_dlssMode = 0;
 static int g_dlssPreset = 16;
 static int g_dlssBackend = 0;
@@ -374,6 +375,8 @@ static bool DlssEyeProcess(ID3D11Texture2D* left, ID3D11Texture2D* right, ID3D11
     }
 
     const ULONGLONG nowMs = GetTickCount64();
+    const bool batch = g_dlaaPair && g_dlssMode == 1 && g_dlssBackend == 0;
+    d2vr::dlss::EyeInputs pair[2]{};
     char why[256] = "";
     for (int e = 0; e < 2; ++e) {
         const XrPosef curPose = g_pairSubmitMetaValid ? g_pairSubmitEyePose[e] : g_eyePose[e];
@@ -433,7 +436,13 @@ static bool DlssEyeProcess(ID3D11Texture2D* left, ID3D11Texture2D* right, ID3D11
         in.fovY = 2.0f * std::atan(tanV);
         in.metersPerUnit = 1.0f / std::max(0.01f, g_gameUnitsPerMeter);
 
-        if (!g_client.evaluate(g_ctx11, e, in, why, sizeof(why))) {
+        if (batch) {
+            pair[e]=in;
+            if (!g_client.stage_guides(g_ctx11,e,pair[e])) {
+                g_hist[0].valid=g_hist[1].valid=false;
+                return false;
+            }
+        } else if (!g_client.evaluate(g_ctx11, e, in, why, sizeof(why))) {
             Log("[DLSS:ERR] evaluate eye %d failed: %s", e, why);
             // An NGX refusal with a live pipe is still a failed eye pair.
             // Stop retrying the same feature every frame; the caller will
@@ -441,7 +450,7 @@ static bool DlssEyeProcess(ID3D11Texture2D* left, ID3D11Texture2D* right, ID3D11
             g_state.store((int)State::Failed, std::memory_order_release);
             return false;
         }
-        CopyOutputToBgra(g_ctx11, e, g_client.output(e), outW, outH);
+        if (!batch) CopyOutputToBgra(g_ctx11, e, g_client.output(e), outW, outH);
 
         g_hist[e].valid = true;
         g_hist[e].pose = curPose;
@@ -450,6 +459,15 @@ static bool DlssEyeProcess(ID3D11Texture2D* left, ID3D11Texture2D* right, ID3D11
         g_hist[e].tickMs = nowMs;
     }
 
+    if (batch) {
+        if (!g_client.evaluate_pair(g_ctx11,pair,why,sizeof(why))) {
+            Log("[DLSS:ERR] stereo batch failed: %s",why);
+            g_hist[0].valid=g_hist[1].valid=false;
+            g_state.store((int)State::Failed,std::memory_order_release);
+            return false;
+        }
+        for (int e=0;e<2;++e) CopyOutputToBgra(g_ctx11,e,g_client.output(e),outW,outH);
+    }
     if (g_client.stats.frames[0] == 1 || (g_client.stats.frames[0] % 300) == 0) {
         const double gpuL = g_client.stats.gpuN[0] ? g_client.stats.gpuMsSum[0] / g_client.stats.gpuN[0] : -1.0;
         const double gpuR = g_client.stats.gpuN[1] ? g_client.stats.gpuMsSum[1] / g_client.stats.gpuN[1] : -1.0;
@@ -468,6 +486,8 @@ static bool DlssEyeProcess(ID3D11Texture2D* left, ID3D11Texture2D* right, ID3D11
 }
 
 static void LoadDlssConfig(const char* chosenIni) {
+    g_dlaaPair = GetPrivateProfileIntA("Render","DlssStereoBatch",0,chosenIni)==1;
+    if (g_dlaaPair) Log("[DLSS] stereo batch requested for native DLAA");
     char dlssVal[32]{};
     GetPrivateProfileStringA("Render", "DlssMode", "0", dlssVal, sizeof(dlssVal), chosenIni);
     g_dlssMode = d2vr_dlss_eye::ParseDlssMode(dlssVal);
