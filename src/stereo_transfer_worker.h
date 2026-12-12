@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <d3d9.h>
 #include <d3d11.h>
+#include <d3d11_4.h>
 #include <array>
 #include <cstring>
 #include <memory>
@@ -68,35 +69,51 @@ struct Job {
         }
         producerDone=Clock();
         if(result!=S_OK) { end=Clock(); return; }
-        D3D11_MAPPED_SUBRESOURCE mapped{};
-        result=context->Map(constants.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&mapped);
-        if(FAILED(result)) { end=Clock(); return; }
-        std::memcpy(mapped.pData,bytes.data(),size);
-        context->Unmap(constants.Get(),0);
-        auto* rtv=target.Get(); auto* cb=constants.Get(); auto* smp=sampler.Get();
-        context->OMSetRenderTargets(1,&rtv,nullptr);
-        D3D11_VIEWPORT viewport{0,0,float(width),float(height),0,1};
-        context->RSSetViewports(1,&viewport); context->RSSetState(raster.Get());
-        context->IASetInputLayout(nullptr);
-        context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        context->VSSetShader(vs.Get(),nullptr,0); context->PSSetShader(ps.Get(),nullptr,0);
-        context->PSSetConstantBuffers(0,1,&cb); context->PSSetSamplers(0,1,&smp);
-        ID3D11ShaderResourceView* sources[2]={source.Get(),depth.Get()};
-        context->PSSetShaderResources(0,2,sources);
-        context->Draw(3,0); readerSubmitted=true;
-        ID3D11ShaderResourceView* nullSources[2]={}; ID3D11RenderTargetView* nullTarget=nullptr;
-        context->PSSetShaderResources(0,2,nullSources);
-        context->OMSetRenderTargets(1,&nullTarget,nullptr);
-        context->End(reader.Get()); context->Flush();
+        ID3D11Multithread* mt=nullptr;
+        if(FAILED(context->QueryInterface(__uuidof(ID3D11Multithread),reinterpret_cast<void**>(&mt)))) mt=nullptr;
+        {
+            struct MtLock {
+                ID3D11Multithread* m;
+                explicit MtLock(ID3D11Multithread* p) noexcept : m(p) { if(m) m->Enter(); }
+                ~MtLock() noexcept { if(m) m->Leave(); }
+            } guard(mt);
+            D3D11_MAPPED_SUBRESOURCE mapped{};
+            result=context->Map(constants.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&mapped);
+            if(FAILED(result)) { if(mt) mt->Release(); end=Clock(); return; }
+            std::memcpy(mapped.pData,bytes.data(),size);
+            context->Unmap(constants.Get(),0);
+            auto* rtv=target.Get(); auto* cb=constants.Get(); auto* smp=sampler.Get();
+            context->OMSetRenderTargets(1,&rtv,nullptr);
+            D3D11_VIEWPORT viewport{0,0,float(width),float(height),0,1};
+            context->RSSetViewports(1,&viewport); context->RSSetState(raster.Get());
+            context->IASetInputLayout(nullptr);
+            context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            context->VSSetShader(vs.Get(),nullptr,0); context->PSSetShader(ps.Get(),nullptr,0);
+            context->PSSetConstantBuffers(0,1,&cb); context->PSSetSamplers(0,1,&smp);
+            ID3D11ShaderResourceView* sources[2]={source.Get(),depth.Get()};
+            context->PSSetShaderResources(0,2,sources);
+            context->Draw(3,0); readerSubmitted=true;
+            ID3D11ShaderResourceView* nullSources[2]={}; ID3D11RenderTargetView* nullTarget=nullptr;
+            context->PSSetShaderResources(0,2,nullSources);
+            context->OMSetRenderTargets(1,&nullTarget,nullptr);
+            context->End(reader.Get()); context->Flush();
+        }
         drawDone=Clock();
-        if(deferReader) {result=S_OK;end=Clock();return;}
+        if(deferReader) { if(mt) mt->Release(); result=S_OK;end=Clock();return; }
         const ULONGLONG readerStart=GetTickCount64();
         // End+Flush above submitted this exact reader event. Polling must not
         // repeatedly ask the driver to flush unrelated later commands.
-        while((result=context->GetData(reader.Get(),nullptr,0,D3D11_ASYNC_GETDATA_DONOTFLUSH))==S_FALSE) {
-            if(GetTickCount64()-readerStart>2000) { result=HRESULT_FROM_WIN32(ERROR_TIMEOUT); end=Clock(); return; }
+        auto pollReader = [&]() -> HRESULT {
+            if(mt) mt->Enter();
+            HRESULT hr = context->GetData(reader.Get(),nullptr,0,D3D11_ASYNC_GETDATA_DONOTFLUSH);
+            if(mt) mt->Leave();
+            return hr;
+        };
+        while((result=pollReader())==S_FALSE) {
+            if(GetTickCount64()-readerStart>2000) { if(mt) mt->Release(); result=HRESULT_FROM_WIN32(ERROR_TIMEOUT); end=Clock(); return; }
             SwitchToThread();
         }
+        if(mt) mt->Release();
         readerComplete=result==S_OK; end=Clock();
     }
 };

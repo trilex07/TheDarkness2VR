@@ -309,6 +309,8 @@ struct StereoParams {
     float projectionPx = 0, projectionPy = 0;
     bool headGeometry = false; // opt-in render diagnostic; native culling not yet hooked
     float headClip[16]{}, inverseHeadClip[16]{};
+    float jitterAx = 0.0f;
+    float jitterAy = 0.0f;
 };
 static bool g_cameraProjectionKnown = false;
 static float g_cameraPx = 1, g_cameraPy = 1;
@@ -366,6 +368,8 @@ static void ApplyEyeShiftToMatrix(float* p, int n, const StereoParams& sp, bool 
     ep.fovScaleX = sp.fovScaleX;
     ep.fovScaleY = sp.fovScaleY;
     ep.headGeometry = sp.headGeometry;
+    ep.jitterAx = sp.jitterAx;
+    ep.jitterAy = sp.jitterAy;
     memcpy(ep.headClip,sp.headClip,sizeof(ep.headClip));
     if(g_prepareCurrent) {
         if(n==4 && g_prepareCurrent->Try(g_prepareRecord,p,ep,cameraKnown,cameraPx,cameraPy)) {++g_prepareHits;return;}
@@ -1405,6 +1409,9 @@ static bool ApplyShiftToUpload(float* dst, const float* src, UINT start, UINT co
         // Only positively identified WVP blocks may refine the projection estimate used
         // for the OpenXR submission FOV.
         StereoParams matrixParams = sp;
+        if (k != 0 || screenProjection) {
+            matrixParams.jitterAx = matrixParams.jitterAy = 0.0f;
+        }
         if (k == 1 && g_lightingPreset == 8) {
             matrixParams.transX = matrixParams.transY = matrixParams.separation = 0.0f;
         }

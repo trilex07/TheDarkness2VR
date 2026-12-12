@@ -474,7 +474,8 @@ static bool WeaponWheelR3(const XINPUT_GAMEPAD& gp,bool r3,bool l3,bool focused)
 // [Input] CrouchButton / JumpButton / AButton, re-read live when used.
 static uint16_t ReadPadSetting(const char* key,const char* fallback,uint16_t fallbackBits) {
     struct Cache { const char* key; char last[32]; uint16_t bits; };
-    static Cache cache[3]={{"CrouchButton","",0},{"JumpButton","",0},{"AButton","",0}};
+    static Cache cache[7]={{"CrouchButton","",0},{"JumpButton","",0},{"AButton","",0},
+        {"ComboR1Circle","",0},{"ComboR1Cross","",0},{"ComboR1Square","",0},{"ComboR1Triangle","",0}};
     Cache* c=nullptr;
     for(auto& e:cache) if(!strcmp(e.key,key)) c=&e;
     if(!c) return fallbackBits;

@@ -148,6 +148,9 @@ static bool ApplyShiftToUpload(float* dst, const float* src, unsigned start, uns
         // Only positively identified WVP blocks may refine the projection estimate used
         // for the OpenXR submission FOV.
         Params matrixParams = sp;
+        if (k != 0 || screenProjection) {
+            matrixParams.jitterAx = matrixParams.jitterAy = 0.0f;
+        }
         if (k == 1 && sp.lightingPreset == 8) {
             matrixParams.transX = matrixParams.transY = matrixParams.separation = 0.0f;
         }

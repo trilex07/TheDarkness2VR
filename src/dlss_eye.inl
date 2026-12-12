@@ -19,8 +19,15 @@ static int g_dlssPreset = 16;
 static int g_dlssBackend = 0;
 static bool g_dlssObjectMotion = false;
 static bool g_dlssBiasMask = false;
+static bool g_dlssJitter = true;
 
 namespace d2vr_dlss_eye {
+static uint32_t g_jitterPhase = 0;
+static bool g_frameJitterActive = false;
+static float g_frameJitterSx = 0.0f;
+static float g_frameJitterSy = 0.0f;
+static float g_frameJitterAx = 0.0f;
+static float g_frameJitterAy = 0.0f;
 
 enum class State : int { Off = 0, Working = 1, Ready = 2, Failed = 3 };
 
@@ -283,6 +290,51 @@ static bool DlssEyeActive() {
            d2vr_dlss_eye::g_state.load(std::memory_order_acquire) != (int)d2vr_dlss_eye::State::Failed;
 }
 
+static int DlssEyeStateValue() {
+    return d2vr_dlss_eye::g_state.load(std::memory_order_acquire);
+}
+
+static bool DlssEyeReady() {
+    return DlssEyeActive() &&
+           DlssEyeStateValue() == (int)d2vr_dlss_eye::State::Ready;
+}
+
+static void LatchDlssFrameJitter(bool worldActive, uint32_t renderW, uint32_t renderH) {
+    using namespace d2vr_dlss_eye;
+    g_frameJitterActive = false;
+    g_frameJitterSx = g_frameJitterSy = g_frameJitterAx = g_frameJitterAy = 0.0f;
+    if (!g_dlssJitter || !worldActive || !DlssEyeReady() || !renderW || !renderH) return;
+    float sx = 0.0f, sy = 0.0f, ax = 0.0f, ay = 0.0f;
+    d2vr::dlss::jitter::phase_offset(g_jitterPhase++, 16u, &sx, &sy);
+    d2vr::dlss::jitter::ndc_shift(sx, sy, renderW, renderH, &ax, &ay);
+    g_frameJitterActive = true;
+    g_frameJitterSx = sx;
+    g_frameJitterSy = sy;
+    g_frameJitterAx = ax;
+    g_frameJitterAy = ay;
+}
+
+static void SetDlssLiveOptions(bool enableDlaa, bool highPreset, bool jitterOn) {
+    g_dlssMode = enableDlaa ? 1 : 0;
+    g_dlssPreset = highPreset ? 11 : 6; // 11 = K (High), 6 = F (Low)
+    g_dlssJitter = jitterOn;
+    if (!jitterOn) {
+        d2vr_dlss_eye::g_frameJitterActive = false;
+        d2vr_dlss_eye::g_frameJitterAx = d2vr_dlss_eye::g_frameJitterAy = 0.0f;
+    }
+    // Allow re-trying after a transient configuration error when user toggles DLAA/Preset.
+    if (enableDlaa && DlssEyeStateValue() == (int)d2vr_dlss_eye::State::Failed) {
+        d2vr_dlss_eye::g_state.store((int)d2vr_dlss_eye::State::Off, std::memory_order_release);
+    }
+}
+
+static float CurrentDlssJitterAx() {
+    return d2vr_dlss_eye::g_frameJitterActive ? d2vr_dlss_eye::g_frameJitterAx : 0.0f;
+}
+static float CurrentDlssJitterAy() {
+    return d2vr_dlss_eye::g_frameJitterActive ? d2vr_dlss_eye::g_frameJitterAy : 0.0f;
+}
+
 static void DlssEyeCacheSize(UINT outW, UINT outH, UINT* cacheW, UINT* cacheH) {
     *cacheW = outW;
     *cacheH = outH;
@@ -431,6 +483,8 @@ static bool DlssEyeProcess(ID3D11Texture2D* left, ID3D11Texture2D* right, ID3D11
         in.motion = g_guides.motion();
         in.bias = g_dlssBiasMask ? g_guides.bias() : nullptr;
         in.reset = !gp.historyValid;
+        in.jitterX = g_frameJitterActive ? (g_frameJitterSx * d2vr::dlss::jitter::kReportX) : 0.0f;
+        in.jitterY = g_frameJitterActive ? (g_frameJitterSy * d2vr::dlss::jitter::kReportY) : 0.0f;
         in.mvSign = g_dlssBackend == 1 ? d2vr::dlss::jitter::kFsrMvSign : 1.0f;
         in.frameTimeMs = gp.historyValid ? (float)std::max<ULONGLONG>(1, nowMs - g_hist[e].tickMs) : 11.1f;
         in.fovY = 2.0f * std::atan(tanV);
@@ -497,7 +551,8 @@ static void LoadDlssConfig(const char* chosenIni) {
     g_dlssBackend = (!_stricmp(dlssVal, "FSR") || !strcmp(dlssVal, "1")) ? 1 : 0;
     g_dlssObjectMotion = GetPrivateProfileIntA("Render", "DlssObjectMotion", 0, chosenIni) != 0;
     g_dlssBiasMask = GetPrivateProfileIntA("Render", "DlssBiasMask", 0, chosenIni) != 0;
-    Log("[DLSS] mode=%d (%s) preset=%d backend=%s objectMotion=%d biasMask=%d",
+    g_dlssJitter = GetPrivateProfileIntA("Render", "DlssJitter", 1, chosenIni) != 0;
+    Log("[DLSS] mode=%d (%s) preset=%d backend=%s jitter=%d objectMotion=%d biasMask=%d",
         g_dlssMode, d2vr_dlss_eye::ModeName(g_dlssMode), g_dlssPreset,
-        g_dlssBackend == 1 ? "FSR" : "DLSS", (int)g_dlssObjectMotion, (int)g_dlssBiasMask);
+        g_dlssBackend == 1 ? "FSR" : "DLSS", (int)g_dlssJitter, (int)g_dlssObjectMotion, (int)g_dlssBiasMask);
 }

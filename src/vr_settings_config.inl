@@ -30,6 +30,10 @@ static void LoadVrPreferences(const char* ini) {
     g_vrCinemaMode.store(o.cinemaMode,std::memory_order_release);
     o.polishVoice=GetPrivateProfileIntA("VRSettings","PolishVoice",0,ini)!=0;
     o.polishText=GetPrivateProfileIntA("VRSettings","PolishText",0,ini)!=0;
+    o.dlssEnabled=(g_dlssMode>0);
+    o.dlssHighPreset=(g_dlssPreset!=6 && g_dlssPreset!=5);
+    o.dlssJitter=g_dlssJitter;
+    d2vr_txfg::LoadDefaultIni();
 #ifdef D2VR_MATCHED_CAPTURE
     const unsigned width=unsigned(g_vrBaseWidth)*o.supersample/100;
     const unsigned height=unsigned(g_vrBaseHeight)*o.supersample/100;
@@ -107,6 +111,48 @@ static void ApplyVrSettingsAction(d2vr_settings::Action action) {
         if(action==Action::Voice){o.polishVoice=!o.polishVoice;ok=VrWrite("PolishVoice",o.polishVoice);}
         else {o.polishText=!o.polishText;ok=VrWrite("PolishText",o.polishText);}
         o.pending=true;break;}
+    case Action::TxrfgFrameGen: {
+        auto c=d2vr_txfg::LoadLive();
+        c.frameGenMode=(c.frameGenMode+1)%3;
+        c.frameGenEnabled=(c.frameGenMode!=d2vr_txfg::FgOff);
+        c.profile=d2vr_txfg::ProfileCustom;
+        d2vr_txfg::StoreLive(c);ok=d2vr_txfg::SaveDefaultIni(c);
+        Log("[VRSettings] TxrfgFrameGen mode=%d (%s) saved=%d",c.frameGenMode,
+            c.frameGenMode==2?"Auto":c.frameGenMode==1?"Fixed":"Off",int(ok));
+        break;}
+    case Action::TxrfgCrossGpu: {
+        auto c=d2vr_txfg::LoadLive();c.crossGpuAuto=!c.crossGpuAuto;c.profile=d2vr_txfg::ProfileCustom;
+        d2vr_txfg::StoreLive(c);ok=d2vr_txfg::SaveDefaultIni(c);break;}
+    case Action::DlssToggle: {
+        o.dlssEnabled=!o.dlssEnabled;
+        ok=g_activeIni[0] && WritePrivateProfileStringA("Render","DlssMode",o.dlssEnabled?"DLAA":"0",g_activeIni)!=FALSE;
+        if(ok)SetDlssLiveOptions(o.dlssEnabled,o.dlssHighPreset,o.dlssJitter);
+        Log("[VRSettings] DLAA=%d preset=%s jitter=%d saved=%d",int(o.dlssEnabled),
+            o.dlssHighPreset?"K(High)":"F(Low)",int(o.dlssJitter),int(ok));
+        break;}
+    case Action::DlssPreset: {
+        o.dlssHighPreset=!o.dlssHighPreset;
+        ok=g_activeIni[0] && WritePrivateProfileStringA("Render","DlssPreset",o.dlssHighPreset?"K":"F",g_activeIni)!=FALSE;
+        if(ok)SetDlssLiveOptions(o.dlssEnabled,o.dlssHighPreset,o.dlssJitter);
+        Log("[VRSettings] DLAA Preset=%s saved=%d",o.dlssHighPreset?"High(K)":"Low(F)",int(ok));
+        break;}
+    case Action::DlssJitter: {
+        o.dlssJitter=!o.dlssJitter;
+        ok=VrWrite("DlssJitter",o.dlssJitter,"Render");
+        if(ok)SetDlssLiveOptions(o.dlssEnabled,o.dlssHighPreset,o.dlssJitter);
+        Log("[VRSettings] DLAA Jitter=%d saved=%d",int(o.dlssJitter),int(ok));
+        break;}
+    case Action::TxrfgRestore: {
+        d2vr_txfg::LiveConfig c{};d2vr_txfg::ApplyProfilePreset(c,d2vr_txfg::ProfileRecommended);
+        d2vr_txfg::StoreLive(c);ok=d2vr_txfg::SaveDefaultIni(c);
+        o.dlssEnabled=false;o.dlssHighPreset=true;o.dlssJitter=true;
+        if(g_activeIni[0]) {
+            ok=WritePrivateProfileStringA("Render","DlssMode","0",g_activeIni)!=FALSE && ok;
+            ok=WritePrivateProfileStringA("Render","DlssPreset","K",g_activeIni)!=FALSE && ok;
+            ok=VrWrite("DlssJitter",1,"Render") && ok;
+        }
+        if(ok)SetDlssLiveOptions(false,true,true);
+        break;}
     default:break;
     }
     if(ok && action==Action::CinemaMode)g_cinemaOverrideRequest.store(0,std::memory_order_release);

@@ -72,7 +72,9 @@ struct QuadAtlas {
         }
         const bool valid=publishable && index<images.size() && images[index].texture;
         if(valid && imageRevision[index]!=revision) {
-            g_ctx11->UpdateSubresource(images[index].texture,0,nullptr,pixels.data(),Width()*4,0);
+            Ctx11Lock xrLock(XrMultithread11());
+            XrContext11()->UpdateSubresource(images[index].texture,0,nullptr,pixels.data(),Width()*4,0);
+            XrContext11()->Flush();
             imageRevision[index]=revision;
         }
         XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
@@ -212,7 +214,7 @@ static void AppendGazeDot(const XrCompositionLayerBaseHeader** layers,uint32_t& 
 // world projection layer; return the grip-space ammo layer count for capture.
 static uint32_t AppendWeaponWheelLayers(const XrCompositionLayerBaseHeader** layers,uint32_t& layerCount,
                                        uint32_t capacity,XrCompositionLayerQuad quads[5],bool shouldRender) {
-    if(!layerCount || !shouldRender || g_xrSessionState!=XR_SESSION_STATE_FOCUSED || !g_ctx11)return 0;
+    if(!layerCount || !shouldRender || g_xrSessionState!=XR_SESSION_STATE_FOCUSED || !XrContext11())return 0;
     const uint32_t runtimeMax=std::max(g_wheelAtlas.maxLayers,g_ammoAtlas.maxLayers);
     const uint32_t limit=runtimeMax ? std::min(capacity,runtimeMax) : capacity;
     AppendWheelQuads(layers,layerCount,limit,quads);

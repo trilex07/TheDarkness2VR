@@ -76,7 +76,14 @@ static void PublishNativeThrow(bool context,bool newGrab,bool requested,d2vr_inp
         const bool usedGaze=TentacleGazeWorldRay(gazeOrigin,gaze);
         if(usedGaze)origin=gazeOrigin;
         if(usedGaze) { aim={gaze.x,gaze.y,gaze.z}; assist=g_throwTargetAssist ? 1.f : g_gazeThrowAssist; }
-        Log("[GazeThrow] release aim from %s assist=%.2f",usedGaze ? "gaze" : "controller",assist);
+        // Without gaze, aim along the head: at the end of an overhand throw
+        // the controller points 30-50 deg down (owner L4 2026-12-08).
+        if(!usedGaze && g_throwHeadAim && g_haveViews) {
+            const auto head=HeadCenterPose(g_eyePose[0],g_eyePose[1]);
+            const auto f=RotVec(head.orientation,0,0,-1);
+            aim={f.x,f.y,f.z};origin=head.position;
+        }
+        Log("[GazeThrow] release aim from %s assist=%.2f",usedGaze ? "gaze" : g_throwHeadAim ? "head" : "controller",assist);
     }
     if(!context || newGrab || !g_hands[0].valid || !g_headGeometry || !g_headGeometryReferenceValid) {
         ResetNativeThrow(); return;

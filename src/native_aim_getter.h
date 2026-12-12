@@ -16,6 +16,12 @@ inline Resolve resolve=nullptr;
 inline Resolve scopedResolve=nullptr;
 inline Resolve activeGrabResolve=nullptr;
 inline uintptr_t scopedCaller=0;
+// Demon arm slash: B84D7A/B5F548 read origin(+30)/forward(+20) via avatar VT+240 -> 7F9870 tail jump.
+inline Resolve slashResolve=nullptr;
+// Diagnostic: return addresses of unmatched getter calls while traceOn!=0.
+inline volatile long traceOn=0;
+inline volatile long traceIndex=0;
+inline uintptr_t traceRing[4096]{};
 inline thread_local bool resolving=false;
 inline __declspec(align(16)) thread_local float result[16];
 static bool IsActiveGrabSelector(uintptr_t from,const uintptr_t* frame) {
@@ -49,6 +55,7 @@ static float* __cdecl Apply(float* base,void* self,uintptr_t from,const uintptr_
         if(from==caller)selected=resolve;
         else if(activeGrabResolve && IsActiveGrabSelector(from,frame))selected=activeGrabResolve;
         else if(from==scopedCaller || from==0x64FDAC || from==0xBF2769)selected=scopedResolve;
+        else if(from==0xB84D7A || from==0xB5F548)selected=slashResolve;
         if(selected && selected(self,base,result))output=result;
         resolving=false;
     }
@@ -67,6 +74,10 @@ static __declspec(naked) float* __fastcall Entry(void*,void*) {
         cmp eax,0BF2769h
         je matched
         cmp eax,0CB0300h
+        je matched
+        cmp eax,0B84D7Ah
+        je matched
+        cmp eax,0B5F548h
         je matched
         cmp eax,scopedCaller
         jne untouched
@@ -93,6 +104,16 @@ static __declspec(naked) float* __fastcall Entry(void*,void*) {
         popfd
         ret
     untouched:
+        cmp dword ptr [traceOn],0
+        je untraced
+        push edx
+        mov eax,[esp+8]         // caller return address (above edx and flags)
+        mov edx,1
+        lock xadd dword ptr [traceIndex],edx
+        and edx,4095
+        mov dword ptr [traceRing+edx*4],eax
+        pop edx
+    untraced:
         popfd
         jmp dword ptr [original]
     }
@@ -122,6 +143,19 @@ public:
         if(!resolve || !guard.enabled || !guard.Allows(reinterpret_cast<uintptr_t>(resolve),1))return false;
         if(detail::activeGrabResolve)return detail::activeGrabResolve==resolve;
         detail::activeGrabResolve=resolve;return true;
+    }
+    static bool Slash(Resolve resolve,const d2vr_native_image::Guard& guard) {
+        if(!resolve || !guard.enabled || !guard.Allows(reinterpret_cast<uintptr_t>(resolve),1))return false; // call sites are read-only pins, never written
+        static const BYTE siteA[]={0x8B,0x82,0x40,0x02,0x00,0x00,0xFF,0xD0};
+        static const BYTE siteB[]={0x8B,0x90,0x40,0x02,0x00,0x00,0xFF,0xD2};
+        static const BYTE thunk[]={0x8B,0x01,0x8B,0x90,0xF8,0x02,0x00,0x00,0xFF,0xD2,0x8B,0x10,0x8B,0xC8,0x8B,0x82,0x9C,0x00,0x00,0x00,0xFF,0xE0};
+        __try {
+            if(std::memcmp(reinterpret_cast<const void*>(0xB84D72),siteA,sizeof(siteA)) ||
+               std::memcmp(reinterpret_cast<const void*>(0xB5F540),siteB,sizeof(siteB)) ||
+               std::memcmp(reinterpret_cast<const void*>(0x7F9870),thunk,sizeof(thunk)))return false;
+        } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
+        if(detail::slashResolve)return detail::slashResolve==resolve;
+        detail::slashResolve=resolve;return true;
     }
     static bool Scoped(Resolve resolve,uintptr_t caller,const d2vr_native_image::Guard& guard) {
         if(!resolve || !caller || !guard.enabled || !guard.Allows(caller,1) ||

@@ -52,6 +52,8 @@ struct EyeShiftParams {
     float fovScaleY = 1.0f;
     bool headGeometry = false;
     float headClip[16]{};
+    float jitterAx = 0.0f;
+    float jitterAy = 0.0f;
 };
 
 inline float RowLength(const float* m, int col) {
@@ -90,6 +92,12 @@ inline void ApplyEyeShiftToMatrix(float* p, int n, const EyeShiftParams& sp, boo
     } else {
         for (int i = 0; i < 4; ++i) p[i * 4 + 0] += sp.separation * p[i * 4 + 3];
         p[12] -= sp.separation * sp.convergence;
+    }
+    if (sp.jitterAx != 0.0f || sp.jitterAy != 0.0f) {
+        for (int i = 0; i < 4; ++i) {
+            p[i * 4 + 0] += sp.jitterAx * p[i * 4 + 3];
+            p[i * 4 + 1] += sp.jitterAy * p[i * 4 + 3];
+        }
     }
 }
 

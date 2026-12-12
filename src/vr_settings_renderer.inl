@@ -98,8 +98,9 @@ struct VrSettingsRenderer {
             if(!Text(210,24,L"VR settings"))return false;
         } else {
             if(!Text(24,22,L"DARKNESS II VR settings"))return false;
-            const wchar_t* tabs[]={tr(L"Obraz",L"Video"),tr(L"J\u0119zyk",L"Language"),tr(L"Sterowanie",L"Controls")};
-            for(unsigned i=0;i<3;++i)if(!button(TabRect(i),tabs[i],options.page==i))return false;
+            const wchar_t* tabs[]={tr(L"Obraz",L"Video"),tr(L"J\u0119zyk",L"Language"),
+                tr(L"Sterowanie",L"Controls"),tr(L"Optymalizacja",L"Optimization")};
+            for(unsigned i=0;i<4;++i)if(!button(TabRect(i),tabs[i],options.page==i))return false;
             wchar_t label[160]{};
             if(options.page==0) {
                 if(!button(SettingRect(0),options.nis?tr(L"NIS: W\u0141.",L"NIS: ON"):tr(L"NIS: WY\u0141.",L"NIS: OFF")))return false;
@@ -111,7 +112,7 @@ struct VrSettingsRenderer {
                 if(!button(SettingRect(0),options.polishVoice?tr(L"[x] Polski dubbing",L"[x] Polish voice"):tr(L"[ ] Polski dubbing",L"[ ] Polish voice")) ||
                    !button(SettingRect(1),options.polishText?tr(L"[x] Polski tekst gry i menu VR",L"[x] Polish game text and VR menu"):tr(L"[ ] Polski tekst gry i menu VR",L"[ ] Polish game text and VR menu")) ||
                    !Text(28,222,tr(L"J\u0119zyk i supersampling: po restarcie gry.",L"Game language / supersampling: restart game.")))return false;
-            } else {
+            } else if(options.page==2) {
                 if(!button(ControlRect(0),options.headRelativeMovement?tr(L"[x] Ruch wzgl\u0119dem g\u0142owy",L"[x] Head-relative movement"):tr(L"[ ] Ruch wzgl\u0119dem g\u0142owy",L"[ ] Head-relative movement")) ||
                    !button(ControlRect(1),options.weaponLaser==2?tr(L"Celowanie: Punkt",L"Aim indicator: Dot"):options.weaponLaser==1?tr(L"Celowanie: Laser",L"Aim indicator: Laser"):tr(L"Celowanie: Wy\u0142.",L"Aim indicator: Off")) ||
                    !button(ControlRect(2),options.cinemaMode==2?tr(L"Tryb: Kino (zapisany)",L"Mode: Cinema (saved)"):
@@ -123,6 +124,35 @@ struct VrSettingsRenderer {
                    !button(ControlRect(4),options.tentacleButtonThrow?
                        tr(L"[x] Rzut mack\u0105: L1 + L3",L"[x] Tentacle throw: L1 + L3"):
                        tr(L"[ ] Rzut mack\u0105: L1 + L3",L"[ ] Tentacle throw: L1 + L3")))return false;
+                if(!Text(28,282,tr(L"L1: chwyt i rzut (tam gdzie patrzysz). R1 + machni\u0119cie: ci\u0119cie.",L"L1: grab and throw (where you look). R1 + swing: slash.")) ||
+                   !Text(28,300,tr(L"L1 + prawa ga\u0142ka w kierunek: krzy\u017cak (wyb\u00f3r egzekucji).",L"L1 + right stick direction: D-pad (execution choice).")) ||
+                   !Text(28,318,tr(L"R1 + \u25cb/\u2715/\u25a1/\u25b3: ustaw w ini [Input] ComboR1*.",L"R1 + face buttons: set in ini [Input] ComboR1*.")) ||
+                   !Text(28,336,tr(L"Ci\u0119cie i rzut celuj\u0105 g\u0142ow\u0105: SlashHeadAim / ThrowHeadAim.",L"Slash and throw aim with the head: SlashHeadAim / ThrowHeadAim.")))return false;
+            } else {
+                const auto tc=d2vr_txfg::LoadLive();
+                const Rect r0=OptSettingRect(0),r1=OptSettingRect(1),r2=OptSettingRect(2);
+                auto splitL=[](const Rect& r){return Rect{r.x,r.y,r.w/2-4,r.h};};
+                auto splitR=[](const Rect& r){return Rect{r.x+r.w/2+4,r.y,r.w/2-4,r.h};};
+                const wchar_t* fgLabel=tc.frameGenMode==d2vr_txfg::FgAuto?tr(L"TXRFG: Auto (do 90 Hz)",L"TXRFG: Auto (native-first)"):
+                    tc.frameGenMode==d2vr_txfg::FgFixed?tr(L"TXRFG: Fixed (2x)",L"TXRFG: Fixed (2x)"):
+                    tr(L"TXRFG: WY\u0141.",L"TXRFG: OFF");
+                if(!button(splitL(r0),fgLabel,tc.frameGenMode!=d2vr_txfg::FgOff) ||
+                   !button(splitR(r0),tc.crossGpuAuto?tr(L"M12 Auto: W\u0141.",L"M12 Auto: ON"):tr(L"M12 Auto: WY\u0141.",L"M12 Auto: OFF"),tc.crossGpuAuto))return false;
+                if(!button(splitL(r1),options.dlssEnabled?tr(L"DLAA: W\u0141.",L"DLAA: ON"):tr(L"DLAA: WY\u0141.",L"DLAA: OFF"),options.dlssEnabled) ||
+                   !button(splitR(r1),options.dlssHighPreset?tr(L"Preset DLAA: High (K)",L"DLAA Preset: High (K)"):tr(L"Preset DLAA: Low (F)",L"DLAA Preset: Low (F)"),options.dlssHighPreset))return false;
+                if(!button(splitL(r2),options.dlssJitter?tr(L"Jitter DLAA: W\u0141.",L"DLAA Jitter: ON"):tr(L"Jitter DLAA: WY\u0141.",L"DLAA Jitter: OFF"),options.dlssJitter) ||
+                   !button(splitR(r2),tr(L"Przywr\u00f3\u0107 domy\u015blne",L"Restore defaults")))return false;
+                const bool act=d2vr_txfg::active.load(std::memory_order_relaxed);
+                const int dSt=DlssEyeStateValue();
+                const wchar_t* dText=dSt==2?L"DLAA: OK":dSt==1?tr(L"DLAA: \u0142adowanie...",L"DLAA: warming..."):
+                    dSt==3?tr(L"DLAA: b\u0142\u0105d",L"DLAA: error"):tr(L"DLAA: WY\u0141.",L"DLAA: OFF");
+                if(act) swprintf_s(label,L"FG: %.0f+%.0f FPS  %.1f ms | %s",
+                    d2vr_txfg::nativeFpsTenths.load()/10.0,d2vr_txfg::synthFpsTenths.load()/10.0,
+                    d2vr_txfg::gpuMsHundredths.load()/100.0,dText);
+                else swprintf_s(label,L"FG: %s | %s",
+                    tc.frameGenMode==d2vr_txfg::FgAuto?tr(L"Auto (czeka)",L"Auto (idle)"):
+                    tc.frameGenMode==d2vr_txfg::FgFixed?L"Fixed":tr(L"WY\u0141.",L"OFF"),dText);
+                if(!Text(24,240,label))return false;
             }
             if(!Text(24,280,options.failed?tr(L"B\u0142\u0105d zapisu ustawie\u0144",L"Could not save/apply settings"):
                 options.pending?tr(L"Zapisano. Uruchom gr\u0119 ponownie.",L"Saved. Restart the game."):L"INSERT: VR settings") ||
@@ -151,7 +181,7 @@ struct VrSettingsRenderer {
     }
     bool Render(XrCompositionLayerQuad& quad,bool solidBeam=false) {
         pending=false;
-        if(!g_ctx11 || !Ensure() || !Draw())return false;
+        if(!XrContext11() || !Ensure() || !Draw())return false;
         if(solidBeam) {
             auto texels=static_cast<uint32_t*>(pixels);texels[0]=0xFFFF4030;
             // A separate round swatch; the legacy beam still samples texel0.
@@ -175,7 +205,9 @@ struct VrSettingsRenderer {
         }
         const bool valid=publishable && index<images.size() && images[index].texture;
         if(valid && imageRevision[index]!=revision) {
-            g_ctx11->UpdateSubresource(images[index].texture,0,nullptr,pixels,d2vr_settings::Width*4,0);
+            Ctx11Lock xrLock(XrMultithread11());
+            XrContext11()->UpdateSubresource(images[index].texture,0,nullptr,pixels,d2vr_settings::Width*4,0);
+            XrContext11()->Flush();
             imageRevision[index]=revision;
         }
         XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};

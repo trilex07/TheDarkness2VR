@@ -116,6 +116,49 @@ static bool ResolveProtectedActiveGrabAim(void* self,const float* base,float* ou
             self,output[8],output[9],output[10]);
     return true;
 }
+// Right tentacle slash: aim the stock strike along the head instead of the
+// recentred game camera. Origin is the head offset from the reference.
+static bool ResolveProtectedSlashAim(void* self,const float* base,float* output) {
+    const XrViewStateFlags tracked=XR_VIEW_STATE_POSITION_TRACKED_BIT|XR_VIEW_STATE_ORIENTATION_TRACKED_BIT;
+    if(!g_slashHeadAim || CinemaSceneThisFrame() || !NativeJackieInputAllowed() || NativeActionMovies() ||
+       !g_protectedGestureActions || !g_nativeImageGuard.enabled || GetCurrentThreadId()!=g_renderThreadId ||
+       !g_trackedFrame.open || !g_haveViews || !g_in3DGameplayMode || (g_trackedFrame.flags&tracked)!=tracked ||
+       !g_headGeometry || !g_headGeometryReferenceValid ||
+       !std::isfinite(g_gameUnitsPerMeter) || g_gameUnitsPerMeter<.01f || g_gameUnitsPerMeter>5000.f ||
+       !ProtectedAimCameraOwned(self) || !NativeAimOwnerMatches(self))return false;
+    const auto& ref=g_headGeometryReference;
+    const auto head=HeadCenterPose(g_eyePose[0],g_eyePose[1]);
+    const XrQuaternionf inverse={-ref.orientation.x,-ref.orientation.y,-ref.orientation.z,ref.orientation.w};
+    const auto o=RotVec(inverse,head.position.x-ref.position.x,head.position.y-ref.position.y,head.position.z-ref.position.z);
+    // Full head rotation, not only the forward row: the stock sweep also uses
+    // the camera's side/up rows. Rows are XR +X, +Y, -Z of the head relative to
+    // the reference, z flipped into the native left-handed basis (det +1).
+    // Yaw only: head pitch (and the HMD's steady upward bias) lifted strikes
+    // over enemies. The stock camera keeps its own level pitch.
+    const auto hf=RotVec(head.orientation,0,0,-1);
+    auto f=RotVec(inverse,hf.x,hf.y,hf.z);
+    const float flat=std::sqrt(f.x*f.x+f.z*f.z);
+    if(!std::isfinite(flat) || flat<.2f)return false;
+    f={f.x/flat,0,f.z/flat};
+    const XrVector3f axes[3]={{-f.z,0,f.x},{0,1,0},f}; // right=cross(forward,up)
+    float local[16]{};local[15]=1;
+    for(int r=0;r<3;++r) {local[r*4+0]=axes[r].x;local[r*4+1]=axes[r].y;local[r*4+2]=-axes[r].z;}
+    const float origin[3]={o.x,o.y,-o.z};
+    float matrix[16];
+    if(!d2vr_aim::BuildWeaponMatrix(base,local,matrix))return false;
+    for(int c=0;c<3;++c) {
+        double position=base[12+c];
+        for(int r=0;r<3;++r)position+=double(origin[r])*g_gameUnitsPerMeter*base[r*4+c];
+        matrix[12+c]=float(position);
+        if(!std::isfinite(matrix[12+c]))return false;
+    }
+    std::memcpy(output,matrix,sizeof(matrix));
+    static unsigned reports=0;
+    if(++reports<=60)
+        Log("[SlashHeadAim] stock fwd=%.3f,%.3f,%.3f right=%.3f,%.3f,%.3f -> head fwd=%.3f,%.3f,%.3f right=%.3f,%.3f,%.3f",
+            base[8],base[9],base[10],base[0],base[1],base[2],matrix[8],matrix[9],matrix[10],matrix[0],matrix[1],matrix[2]);
+    return true;
+}
 static bool PrepareProtectedActiveGrabAim() {
     const d2vr_native_clone::Block callers[]={
         {reinterpret_cast<void*>(0xCC78D0),0x27a6,"c707848ff2a34c02c9d8bbecc3fe01361a548ddb3958e0e5b81d9f174aa4330c"},
@@ -155,6 +198,8 @@ static bool PrepareProtectedAimCamera(void* camera) {
                d2vr_aim_getter::Bridge::Entry(),g_nativeImageGuard,0x8c/4,
                g_dialogueCameraComfort?reinterpret_cast<void*>(DialogueCameraAngles):nullptr))return false;
         const bool activeGrab=PrepareProtectedActiveGrabAim();
+        const bool slashAim=d2vr_aim_getter::Bridge::Slash(ResolveProtectedSlashAim,g_nativeImageGuard);
+        Log("[SlashHeadAim] ready=%d enabled=%d; callers B84D7A/B5F548 pinned",int(slashAim),int(g_slashHeadAim.load()));
         Log("[ProtectedActiveGrab] ready=%d; exact native input acquisition path",int(activeGrab));
         g_protectedAimPrivateReady=true;
     }

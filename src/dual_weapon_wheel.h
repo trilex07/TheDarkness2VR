@@ -231,7 +231,8 @@ struct Equip {
 inline bool ParseCrouchButton(const char* v,uint16_t& bits) {
     struct E { const char* n; uint16_t b; };
     static const E table[]={{"R3",kR3},{"L3",kL3},{"B",0x2000},{"A",0x1000},{"X",0x4000},{"Y",0x8000},
-        {"DPAD_UP",kDpadUp},{"DPAD_DOWN",kDpadDown},{"LB",0x0100},{"RB",0x0200},{"OFF",0}};
+        {"DPAD_UP",kDpadUp},{"DPAD_DOWN",kDpadDown},{"DPAD_LEFT",0x0004},{"DPAD_RIGHT",0x0008},
+        {"BACK",0x0020},{"START",0x0010},{"LB",0x0100},{"RB",0x0200},{"OFF",0}};
     if(!v) return false;
     for(const auto& e:table) {
         const char* a=v; const char* b=e.n; bool same=true;

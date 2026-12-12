@@ -32,13 +32,31 @@ $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvarsall.bat"
 
 Push-Location $here
 try {
+    $pinned = Join-Path $here 'third_party\txrfg'
+    $txfgRoot = if ($env:TXFG_WIN32_DIR) { $env:TXFG_WIN32_DIR }
+                elseif (Test-Path "$pinned\include\txfg\txfg.h") { $pinned }
+                else { 'D:\projekty\txfg-x86-d5f6df8' }
+    if ($txfgRoot -eq $pinned) {
+        & cmake -S $pinned -B "$pinned\build-win32-md" -A Win32 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL -DTXFG_BUILD_TESTS=OFF -DTXFG_WITH_FFX=OFF
+        if ($LASTEXITCODE) { throw 'TXRFG Win32 configuration failed' }
+        & cmake --build "$pinned\build-win32-md" --config Release --target txfg --parallel 3
+        if ($LASTEXITCODE) { throw 'TXRFG Win32 build failed' }
+    }
+    $txfgLib = Join-Path $txfgRoot 'build-win32-md\Release\txfg.lib'
+    $txfgFlags = ''
+    $txfgLink = ''
+    if (Test-Path $txfgLib) {
+        $txfgFlags = "/DDARKNESS2_TXFG=1 /I`"$txfgRoot\include`" "
+        $txfgLink = " `"$txfgLib`""
+        Write-Host "Darkness2VR: linking Win32 TXRFG from $txfgLib"
+    }
     $captureDefine = if ($DiagnosticCapture) { "/DD2VR_MATCHED_CAPTURE=1 " } else { "" }
     $observerSources = if ($DiagnosticCapture) {
         'third_party\minhook\src\buffer.c third_party\minhook\src\hook.c third_party\minhook\src\trampoline.c third_party\minhook\src\hde\hde32.c '
     } else { '' }
     $cmd = "`"$vcvars`" x86 && cl /nologo /LD /EHsc /W3 /O2 /Zi /MD /std:c++17 " +
-           $captureDefine + "/I`"$inc`" /I`"$here\src`" /Fe:d3d9.dll src\d3d9.cpp src\dlss\dlss_client.cpp src\dlss\dlss_gpu.cpp " + $observerSources +
-           "/link /DEBUG /OPT:REF /OPT:ICF /MAP:d3d9.map /DEF:d3d9.def /LIBPATH:`"$libDir`" openxr_loader.lib dxgi.lib d3d11.lib user32.lib gdi32.lib shell32.lib xinput.lib"
+           $txfgFlags + $captureDefine + "/I`"$inc`" /I`"$here\src`" /Fe:d3d9.dll src\d3d9.cpp src\dlss\dlss_client.cpp src\dlss\dlss_gpu.cpp " + $observerSources +
+           "/link /DEBUG /OPT:REF /OPT:ICF /MAP:d3d9.map /DEF:d3d9.def /LIBPATH:`"$libDir`" openxr_loader.lib dxgi.lib d3d11.lib user32.lib gdi32.lib shell32.lib xinput.lib" + $txfgLink
     cmd /c $cmd
     if ($LASTEXITCODE -ne 0) { throw "build failed" }
     Write-Host "Built: $(Join-Path $here 'd3d9.dll')"

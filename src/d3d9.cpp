@@ -13,6 +13,7 @@
 #include "query_preload_pool.h"
 #include <d3d11.h>
 #include <d3d11_1.h>
+#include <d3d11_4.h>
 #include <wrl/client.h>
 #include "render_hook_cost.h"
 #include "stereo_transfer_worker.h"
@@ -216,9 +217,12 @@ bool g_simulatorGaze=false;       // isolated synthetic gaze section, simulator 
 bool g_gazeDotEnabled=false;      // [EyeTracking] GazeDot: debug ring at the gaze (axes verified 2026-11-01)
 bool g_gazeGrab=true;             // [EyeTracking] GazeGrab: tentacle grab acquires the gazed target
 bool g_throwTargetAssist=true;
-static bool g_deferredGripRetry=false; // [Input] DeferredGripRetry, protected path only
+static std::atomic<bool> g_slashHeadAim{true}; // [Input] SlashHeadAim: right slash aims along the head
+static bool g_autoLevelPitch=true; // [Input] AutoLevelPitch: steer a tilted game camera back to level
+static bool g_throwHeadAim=true; // [Input] ThrowHeadAim: without gaze, throws follow the head, not the controller
 static bool g_throwStrokeFallback=false; // [Input] ThrowStrokeFallback: untargeted throw follows the swing (old) instead of aim
 static float g_throwTargetConeDeg=5.f;    // [Input] ThrowTargetConeDeg: target assist cone around aim, 0 = no target snap
+static bool g_deferredGripRetry=false; // [Input] DeferredGripRetry, protected path only
 static std::atomic<bool> g_tentacleButtonThrow{false},g_tentacleControllerGuide{false};
 static bool g_throwSolverFailElevation=false; // [Input] ThrowSolverFailElevation, default OFF
 bool g_gazeThrow=true;            // [EyeTracking] GazeThrow: thrown objects fly towards the gaze
@@ -675,6 +679,8 @@ static bool g_foveaCenterFallback = true;
 static void ParseEngineMaxFrameRate(const char* text); // engine_frame_cap.inl
 static void ParseEngineLodScale(const char* text); // engine_lod_scale.inl
 static void LoadDlssConfig(const char* chosenIni); // dlss_eye.inl
+static float CurrentDlssJitterAx(); // dlss_eye.inl
+static float CurrentDlssJitterAy(); // dlss_eye.inl
 static float g_foveaPeriphery = .35f, g_foveaSharpness = 1.f, g_foveaSize = .22f;
 static bool g_headAttachedTentacles = false;
 static bool g_hideNativeHud = false;
@@ -989,12 +995,15 @@ void LoadConfig() {
     g_gazeDotEnabled = GetPrivateProfileIntA("EyeTracking", "GazeDot", 0, chosenIni) != 0;
     g_gazeGrab = GetPrivateProfileIntA("EyeTracking", "GazeGrab", 1, chosenIni) != 0;
     g_throwTargetAssist = GetPrivateProfileIntA("Input", "ThrowTargetAssist", 1, chosenIni) != 0;
+    g_throwStrokeFallback = GetPrivateProfileIntA("Input", "ThrowStrokeFallback", 0, chosenIni) != 0;
+    g_slashHeadAim = GetPrivateProfileIntA("Input", "SlashHeadAim", 1, chosenIni) != 0;
+    g_throwHeadAim = GetPrivateProfileIntA("Input", "ThrowHeadAim", 1, chosenIni) != 0;
+    g_autoLevelPitch = GetPrivateProfileIntA("Input", "AutoLevelPitch", 1, chosenIni) != 0;
+    g_throwTargetConeDeg = float(std::min(12u,(unsigned)GetPrivateProfileIntA("Input", "ThrowTargetConeDeg", 5, chosenIni)));
+    Log("[ThrowAim] targetAssist=%d coneDeg=%.0f strokeFallback=%d (untargeted throws follow aim unless strokeFallback=1)",int(g_throwTargetAssist),g_throwTargetConeDeg,int(g_throwStrokeFallback));
     g_deferredGripRetry = GetPrivateProfileIntA("Input", "DeferredGripRetry", 0, chosenIni) != 0;
     Log("[DeferredGripRetry] enabled=%d; new edge only, native650ms grace retained",int(g_deferredGripRetry));
     g_throwSolverFailElevation = GetPrivateProfileIntA("Input", "ThrowSolverFailElevation", 0, chosenIni) != 0;
-    g_throwStrokeFallback = GetPrivateProfileIntA("Input", "ThrowStrokeFallback", 0, chosenIni) != 0;
-    g_throwTargetConeDeg = float(std::min(12u,(unsigned)GetPrivateProfileIntA("Input", "ThrowTargetConeDeg", 5, chosenIni)));
-    Log("[ThrowAim] targetAssist=%d coneDeg=%.0f strokeFallback=%d (untargeted throws follow aim unless strokeFallback=1)",int(g_throwTargetAssist),g_throwTargetConeDeg,int(g_throwStrokeFallback));
     g_gazeThrow = GetPrivateProfileIntA("EyeTracking", "GazeThrow", 1, chosenIni) != 0;
     g_gazeThrowAssist = std::min(100u,GetPrivateProfileIntA("EyeTracking", "GazeThrowAssist", 100, chosenIni))*.01f;
     g_gazeMenu = GetPrivateProfileIntA("EyeTracking", "GazeMenu", 0, chosenIni) != 0;
@@ -1665,6 +1674,42 @@ XrSpace g_viewSpace = XR_NULL_HANDLE;    // VIEW space
 XrSystemId g_xrSystem = XR_NULL_SYSTEM_ID;
 ID3D11Device* g_dev11 = nullptr;
 ID3D11DeviceContext* g_ctx11 = nullptr;
+ID3D11Multithread* g_d3d11Multithread = nullptr;
+ID3DDeviceContextState* g_txfgContextState = nullptr;
+PFN_xrConvertWin32PerformanceCounterToTimeKHR g_xrConvertWin32Time = nullptr;
+struct Ctx11Lock {
+    ID3D11Multithread* mt = nullptr;
+    explicit Ctx11Lock(ID3D11Multithread* m) noexcept : mt(m) { if (mt) mt->Enter(); }
+    ~Ctx11Lock() noexcept { if (mt) mt->Leave(); }
+};
+#include "txfg_runtime_state.h"
+#include "xr_decoupled_presenter.h"
+#ifdef DARKNESS2_TXFG
+#include "txfg_xr_runtime.h"
+#include "xr_auto_wait.h"
+static d2vr_txfg::DirectOpenXrApi g_txfgXrApi;
+static d2vr_txfg::TxrfgXrRuntime<d2vr_txfg::DirectOpenXrApi> g_txfgRuntime;
+static xrauto::Wait g_autoWait;
+static bool g_autoWaitRunning = false;
+static bool g_autoTicketHeld = false;
+static unsigned g_txfgGapLogCount = 0;
+static void D2TxfgLogAdapter(const char* msg) { if (msg) Log("%s", msg); }
+#endif
+static d2vr_xr::DecoupledDevice g_xrDecoupled;
+static HANDLE g_decoupledThread = nullptr;
+static std::atomic<bool> g_decoupledRunning{false};
+static std::atomic<bool> g_decoupledStop{false};
+static ID3D11Device* XrDevice11() noexcept {
+    return (g_xrDecoupled.active && g_xrDecoupled.xrDevice) ? g_xrDecoupled.xrDevice.Get() : g_dev11;
+}
+static ID3D11DeviceContext* XrContext11() noexcept {
+    return (g_xrDecoupled.active && g_xrDecoupled.xrContext) ? g_xrDecoupled.xrContext.Get() : g_ctx11;
+}
+static ID3D11Multithread* XrMultithread11() noexcept {
+    return (g_xrDecoupled.active && g_xrDecoupled.xrMultithread) ? g_xrDecoupled.xrMultithread.Get() : g_d3d11Multithread;
+}
+static void StopDecoupledPresenter() noexcept;
+static bool StartDecoupledPresenter() noexcept;
 bool g_xrReady = false;
 bool g_xrRunning = false;
 XrSessionState g_xrSessionState = XR_SESSION_STATE_UNKNOWN;
@@ -1819,6 +1864,7 @@ struct TrackedFrame {
     ULONGLONG startedMs = 0;
     XrViewStateFlags flags = 0;
     bool open = false;
+    bool autoDeferredBegin = false;
     bool renderTrackingValid = true;
     XrPosef layerPose{};
     float halfFovX=0,halfFovY=0,offsetX=0,cropX=1,cropY=1;
@@ -2182,11 +2228,14 @@ static d2vr_replay::StereoParams BuildEyeParams(int eye) {
         else memcpy(headDelta,g_headDeltaView,sizeof(headDelta));
         sp.headGeometry=d2vr_math::HeadClipTransform(wideInverse,headDelta,sp.headClip,sp.inverseHeadClip);
     }
+    sp.jitterAx = CurrentDlssJitterAx();
+    sp.jitterAy = CurrentDlssJitterAy();
     // Validation must use the same unshifted camera for BOTH live and replay.
     // Previously live retained transX while only replay cleared it.
     if (g_stereoMode == 2) {
         sp.separation = sp.transX = sp.transY = 0.0f;
         sp.fovScaleX = sp.fovScaleY = 1.0f;
+        sp.jitterAx = sp.jitterAy = 0.0f;
     }
     return sp;
 }
@@ -4552,6 +4601,16 @@ static void LocateTrackedHands();
 static WORD GestureButtons(const XINPUT_GAMEPAD&);
 static void ApplyTentacleGestures(XINPUT_GAMEPAD&);
 #ifdef D2VR_MATCHED_CAPTURE
+#ifdef D2VR_MATCHED_CAPTURE
+// Game camera pitch in degrees from the native camera world (+0x80, row 2 = forward, Y up).
+static bool ReadNativeCameraPitch(DWORD camera,float& pitch) {
+    __try {
+        const float y=reinterpret_cast<const float*>(reinterpret_cast<const BYTE*>(camera)+0x80)[9];
+        if(!std::isfinite(y) || y<-1.01f || y>1.01f)return false;
+        pitch=std::asin(std::max(-1.f,std::min(1.f,y)))*57.29578f;return true;
+    } __except(EXCEPTION_EXECUTE_HANDLER) {return false;}
+}
+#endif
 static void ApplyProtectedGestureActions(XINPUT_GAMEPAD&);
 #endif
 DWORD g_padPacket = 1;
@@ -5143,9 +5202,40 @@ bool SyncOpenXRGamepad(XINPUT_STATE* out) {
     gp.bRightTrigger = static_cast<BYTE>(rt * 255.f);
     LocateTrackedHands(); // current grip sample also owns the triangle modifier
     const bool physicalA=ReadBool(g_actA,g_pathHandRight);
+    // Chords (owner request 2026-12-08):
+    //  L1 (left grip) + right stick direction -> D-pad in that direction
+    //  (execution choice); the stick does not turn/jump/crouch meanwhile.
+    //  R1 (right grip) + Circle/Cross/Square/Triangle -> ComboR1* pad buttons
+    //  (summon slots 0-3); the face button's own action is suppressed.
+    bool comboCircle=false,comboCross=false,comboSquare=false,comboTriangle=false;
+    {
+        const bool leftGrip=g_hands[0].gripValid && g_hands[0].squeeze>.65f;
+        const bool rightGrip=g_hands[1].gripValid && g_hands[1].squeeze>.65f;
+        static const char* lastCombo=nullptr;
+        const char* combo=nullptr;uint16_t bits=0;
+        if(g_in3DGameplayMode && leftGrip && !rightGrip) {
+            const float sx=gp.sThumbRX/32767.f,sy=gp.sThumbRY/32767.f;
+            if(sx*sx+sy*sy>.49f) {
+                if(std::fabs(sx)>std::fabs(sy)) {bits=sx>0?XINPUT_GAMEPAD_DPAD_RIGHT:XINPUT_GAMEPAD_DPAD_LEFT;combo=sx>0?"L1+stick right":"L1+stick left";}
+                else {bits=sy>0?XINPUT_GAMEPAD_DPAD_UP:XINPUT_GAMEPAD_DPAD_DOWN;combo=sy>0?"L1+stick up":"L1+stick down";}
+            }
+            if(sx*sx+sy*sy>.04f) {gp.sThumbRX=0;gp.sThumbRY=0;rx=0;ry=0;}
+        } else if(g_in3DGameplayMode && rightGrip) {
+            const bool circleRaw=ReadBool(g_actB,g_pathHandRight),squareRaw=ReadBool(g_actX,g_pathHandLeft),
+                triangleRaw=ReadBool(g_actY,g_pathHandLeft);
+            const char* key=circleRaw?"ComboR1Circle":physicalA?"ComboR1Cross":squareRaw?"ComboR1Square":triangleRaw?"ComboR1Triangle":nullptr;
+            if(key) {
+                bits=ReadPadSetting(key,"OFF",0);combo=key;
+                comboCircle=circleRaw;comboCross=!circleRaw && physicalA;
+                comboSquare=!circleRaw && !physicalA && squareRaw;comboTriangle=!circleRaw && !physicalA && !squareRaw && triangleRaw;
+            }
+        }
+        if(bits)gp.wButtons|=bits;
+        if(combo!=lastCombo) {lastCombo=combo;if(combo)Log("[Combo] %s -> 0x%04X",combo,bits);}
+    }
     static bool priorPhysicalA=false;
     static uint16_t priorPhysicalARoute=0;
-    if(physicalA) {
+    if(physicalA && !comboCross) {
         const uint16_t route=PhysicalAButton();
         gp.wButtons|=route;
         if(!priorPhysicalA || route!=priorPhysicalARoute)
@@ -5155,11 +5245,11 @@ bool SyncOpenXRGamepad(XINPUT_STATE* out) {
     }
     priorPhysicalA=physicalA;
     bool circleActive=false;
-    const bool circleDown=ReadBool(g_actB,g_pathHandRight,&circleActive);
+    const bool circleDown=ReadBool(g_actB,g_pathHandRight,&circleActive) && !comboCircle;
     if(circleDown)gp.wButtons|=XINPUT_GAMEPAD_B; // settings owns raw back before gameplay routing
-    if (ReadBool(g_actX, g_pathHandLeft))  gp.wButtons |= XINPUT_GAMEPAD_X;
+    if (ReadBool(g_actX, g_pathHandLeft) && !comboSquare)  gp.wButtons |= XINPUT_GAMEPAD_X;
     bool triangleActive=false;
-    const bool triangleDown=ReadBool(g_actY,g_pathHandLeft,&triangleActive);
+    const bool triangleDown=ReadBool(g_actY,g_pathHandLeft,&triangleActive) && !comboTriangle;
     const bool menuDown=ReadBool(g_actMenu,g_pathHandLeft);
     const bool viewDown=ReadBool(g_actView,g_pathHandLeft);
     bool leftActive=false,rightActive=false;
@@ -5335,6 +5425,54 @@ bool SyncOpenXRGamepad(XINPUT_STATE* out) {
 #endif
         if(NativeJackieInputAllowed() && !NativeActionMovies())ApplyTentacleGestures(gp);
 
+#ifdef DARKNESS2_TXFG
+    {
+        const bool cameraTurning = focused && g_in3DGameplayMode &&
+#ifdef D2VR_MATCHED_CAPTURE
+            !MenuConfirmActive() &&
+#endif
+            !g_vrSettings.Open() && !g_wheelGate.open && haveR && std::abs(rx) > 0.15f;
+        g_txfgRuntime.NoteCameraTurnInput(cameraTurning, GetTickCount64());
+    }
+#endif
+
+#ifdef D2VR_MATCHED_CAPTURE
+    // Auto-level (owner L4 2026-12-08): the head owns pitch, so the game camera
+    // should stay level, but animations sometimes leave it tilted (mostly down).
+    // Outside cinematics/held actions/traversal, steer it back with right stick Y.
+    {
+        static ULONGLONG tiltSince=0,levelStart=0;static bool leveling=false,disabled=false;static unsigned reports=0;static float startTilt=0;
+        float pitch=0;bool have=false;
+        const DWORD camera=g_dialogueCamera.load(std::memory_order_acquire);
+        NativeGameplaySample owner{};
+        const bool allowed=g_autoLevelPitch && focused && g_in3DGameplayMode && camera &&
+            ProtectedAimCameraOwned(reinterpret_cast<void*>(camera)) && NativeJackieInputAllowed() &&
+            !NativeActionMovies() && !MenuConfirmActive() && !CinemaSceneThisFrame() && !g_nativeCinematicPlaying &&
+            !NativeHeldActionContext() && !g_vrSettings.Open() && !g_wheelGate.open &&
+            CopyNativeGameplay(owner) && !owner.nativeTraversal;
+        if(allowed) {
+            have=ReadNativeCameraPitch(camera,pitch);
+        }
+        const ULONGLONG now=GetTickCount64();
+        if(!have) {tiltSince=0;leveling=false;}
+        else {
+            const float a=std::fabs(pitch);
+            if(a>2.5f) {if(!tiltSince)tiltSince=now;} else if(a<.8f) tiltSince=0;
+            const bool start=tiltSince && now-tiltSince>=300;
+            if(leveling && (a>startTilt+5.f || now-levelStart>3000)) {
+                leveling=false;tiltSince=0;
+                if(a>startTilt+5.f) {disabled=true;Log("[AutoLevel] tilt grew %.1f -> %.1f deg; disabled for this session",startTilt,a);}
+            }
+            if(start && !leveling && !disabled) {leveling=true;startTilt=a;levelStart=now;if(++reports<=20 || reports%100==0)Log("[AutoLevel] game camera pitch %.1f deg -> leveling",pitch);}
+            if(leveling && a<.8f) leveling=false;
+            if(leveling) {
+                float v=-pitch/15.f; // looking down (negative) -> stick up
+                const float mag=std::max(.25f,std::min(1.f,std::fabs(v)));
+                gp.sThumbRY=StickShort(v<0?-mag:mag);
+            }
+        }
+    }
+#endif
     (void)haveL; (void)haveR; // buttons remain usable with profiles lacking sticks
 
     out->Gamepad = gp;
@@ -5469,6 +5607,42 @@ static XrVector3f HeadRelativeTentacleStroke(const XrPosef& head,const XrVector3
 }
 
 #ifdef D2VR_MATCHED_CAPTURE
+// Slash caller trace: which native code asks the player camera for its aim
+// matrix during a slash, compared with an idle baseline of the same length.
+static ULONGLONG g_getterTraceStart=0;static const char* g_getterTraceLabel=nullptr;
+static unsigned g_getterTraceSlashes=0;static bool g_getterTraceBaselineDone=false;
+static void StartGetterTrace(const char* label) {
+    if(g_getterTraceStart || g_getterTraceSlashes>=12)return;
+    if(!std::strcmp(label,"slash"))++g_getterTraceSlashes;
+    d2vr_aim_getter::detail::traceIndex=0;
+    std::memset(d2vr_aim_getter::detail::traceRing,0,sizeof(d2vr_aim_getter::detail::traceRing));
+    g_getterTraceLabel=label;g_getterTraceStart=GetTickCount64();
+    InterlockedExchange(&d2vr_aim_getter::detail::traceOn,1);
+}
+static void PollGetterTrace() {
+    const auto now=GetTickCount64();
+    if(!g_getterTraceStart) {
+        if(!g_getterTraceBaselineDone && g_in3DGameplayMode && ProtectedAimCameraOwned(reinterpret_cast<void*>(g_dialogueCamera.load()))) {
+            g_getterTraceBaselineDone=true;StartGetterTrace("baseline");
+        }
+        return;
+    }
+    if(now-g_getterTraceStart<700)return;
+    InterlockedExchange(&d2vr_aim_getter::detail::traceOn,0);
+    const long total=d2vr_aim_getter::detail::traceIndex;
+    const long n=std::min<long>(total,4096);
+    uintptr_t addr[64]{};unsigned count[64]{};int unique=0;
+    for(long i=0;i<n;++i) {
+        const auto a=d2vr_aim_getter::detail::traceRing[i];if(!a)continue;
+        int k=0;while(k<unique && addr[k]!=a)++k;
+        if(k==unique) {if(unique==64)continue;addr[unique++]=a;}
+        ++count[k];
+    }
+    char line[1400];int at=sprintf_s(line,"[GetterTrace] %s calls=%ld unique=%d:",g_getterTraceLabel,total,unique);
+    for(int k=0;k<unique && at<1300;++k)at+=sprintf_s(line+at,sizeof(line)-at," %08X*%u",unsigned(addr[k]),count[k]);
+    Log("%s",line);
+    g_getterTraceStart=0;
+}
 static void ApplyProtectedGestureActions(XINPUT_GAMEPAD& gp) {
     if(!g_protectedGestureActions) return;
     // Raw right squeeze must not attack before a stroke has been recognized.
@@ -5502,7 +5676,9 @@ static void ApplyProtectedGestureActions(XINPUT_GAMEPAD& gp) {
         }
         Log("[ProtectedGesture] right stroke -> stock RB + stick dir=(%.2f,%.2f); head vs game-camera yaw=%.1f pitch=%.1f deg (ref=%d)",
             out.slashX,out.slashY,yaw,pitch,int(g_headGeometryReferenceValid));
+        StartGetterTrace("slash");
     }
+    PollGetterTrace();
 }
 #endif
 
@@ -5874,18 +6050,37 @@ bool InitXR() {
     if(g_imagePreservingPresent && (!g_nativeImageGuard.enabled || !g_imagePresent.Ready() || !g_imagePresent.InPresentation())) return false;
 #endif
     const bool refreshAdvertised=g_displayRefresh.Discover(&xrEnumerateInstanceExtensionProperties);
-    const char* exts[] = { XR_KHR_D3D11_ENABLE_EXTENSION_NAME,XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME };
+    bool win32ClockAdvertised = false;
+    {
+        uint32_t extCount = 0;
+        if (XR_SUCCEEDED(xrEnumerateInstanceExtensionProperties(nullptr, 0, &extCount, nullptr)) && extCount > 0) {
+            std::vector<XrExtensionProperties> props(extCount, { XR_TYPE_EXTENSION_PROPERTIES });
+            if (XR_SUCCEEDED(xrEnumerateInstanceExtensionProperties(nullptr, extCount, &extCount, props.data()))) {
+                for (uint32_t i = 0; i < extCount; ++i) {
+                    if (strcmp(props[i].extensionName, XR_KHR_WIN32_CONVERT_PERFORMANCE_COUNTER_TIME_EXTENSION_NAME) == 0) {
+                        win32ClockAdvertised = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
     XrVersion vers[] = { XR_MAKE_VERSION(1, 0, 34), XR_CURRENT_API_VERSION };
     XrResult r = XR_ERROR_RUNTIME_FAILURE;
     // An optional capability must not prevent the existing D3D11 session from
     // starting. Retry the original extension list if its admission fails.
     for(unsigned extensionAttempt=0;extensionAttempt<(refreshAdvertised?2u:1u);++extensionAttempt) {
         const bool enableRefresh=refreshAdvertised && extensionAttempt==0;
+        const char* exts[3]{};
+        uint32_t extCount = 0;
+        exts[extCount++] = XR_KHR_D3D11_ENABLE_EXTENSION_NAME;
+        if (win32ClockAdvertised) exts[extCount++] = XR_KHR_WIN32_CONVERT_PERFORMANCE_COUNTER_TIME_EXTENSION_NAME;
+        if (enableRefresh) exts[extCount++] = XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME;
         for (XrVersion v : vers) {
             XrInstanceCreateInfo ici{ XR_TYPE_INSTANCE_CREATE_INFO };
             strcpy_s(ici.applicationInfo.applicationName, "Darkness2VR");
             ici.applicationInfo.apiVersion = v;
-            ici.enabledExtensionCount = enableRefresh?2:1;
+            ici.enabledExtensionCount = extCount;
             ici.enabledExtensionNames = exts;
             r = xrCreateInstance(&ici, &g_xrInstance);
             if (XR_SUCCEEDED(r)) {g_displayRefresh.Enable(enableRefresh);break;}
@@ -5939,9 +6134,32 @@ bool InitXR() {
         return false;
     }
     pick->Release();
+    if (g_dev11) {
+        IDXGIDevice* dxgiDev11 = nullptr;
+        if (SUCCEEDED(g_dev11->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void**>(&dxgiDev11))) && dxgiDev11) {
+            (void)dxgiDev11->SetGPUThreadPriority(7);
+            dxgiDev11->Release();
+        }
+        if (SUCCEEDED(g_dev11->QueryInterface(__uuidof(ID3D11Multithread), reinterpret_cast<void**>(&g_d3d11Multithread))) && g_d3d11Multithread) {
+            g_d3d11Multithread->SetMultithreadProtected(TRUE);
+        }
+        ID3D11Device1* dev1 = nullptr;
+        if (SUCCEEDED(g_dev11->QueryInterface(__uuidof(ID3D11Device1), reinterpret_cast<void**>(&dev1))) && dev1) {
+            dev1->CreateDeviceContextState(0, &got, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device), nullptr, &g_txfgContextState);
+            dev1->Release();
+        }
+    }
+    xrGetInstanceProcAddr(g_xrInstance, "xrConvertWin32PerformanceCounterToTimeKHR",
+                          reinterpret_cast<PFN_xrVoidFunction*>(&g_xrConvertWin32Time));
+    Log("[TXRFG] xrConvertWin32PerformanceCounterToTimeKHR available=%d advertised=%d",
+        int(g_xrConvertWin32Time != nullptr), int(win32ClockAdvertised));
+
+    const bool decoupledOk = g_xrDecoupled.Init(g_dev11);
+    Log("[XRDecoupled] init=%d gpuPriority=%d hr=0x%08X",
+        int(decoupledOk), g_xrDecoupled.gpuPriority, unsigned(g_xrDecoupled.priorityHr));
 
     XrGraphicsBindingD3D11KHR bind{ XR_TYPE_GRAPHICS_BINDING_D3D11_KHR };
-    bind.device = g_dev11;
+    bind.device = XrDevice11();
     XrSessionCreateInfo sci{ XR_TYPE_SESSION_CREATE_INFO };
     sci.next = &bind;
     sci.systemId = g_xrSystem;
@@ -5993,11 +6211,18 @@ void PumpXR() {
             auto* s = reinterpret_cast<XrEventDataSessionStateChanged*>(&ev);
             g_xrSessionState=s->state;
             if(s->state==XR_SESSION_STATE_LOSS_PENDING || s->state==XR_SESSION_STATE_EXITING) {
+                StopDecoupledPresenter();
+#ifdef DARKNESS2_TXFG
+                g_autoWait.SetGapAllowed(false);
+#endif
                 g_displayRefresh.Stop();
                 g_steamRefresh.Stop();
             }
             Log("[XRSession] state=%d",(int)s->state);
             if(s->state!=XR_SESSION_STATE_FOCUSED) {
+#ifdef DARKNESS2_TXFG
+                g_autoWait.SetGapAllowed(false);
+#endif
                 g_vrSettings.Close();
                 g_vrSettingsToggle.Update(false,false);
                 g_adaptiveFPS.DiscardFrames();
@@ -6032,12 +6257,24 @@ void PumpXR() {
                     }
                 }
             } else if (s->state == XR_SESSION_STATE_STOPPING) {
+                StopDecoupledPresenter();
+#ifdef DARKNESS2_TXFG
+                g_autoWait.SetGapAllowed(false);
+#endif
                 ReleaseVrSettingsRenderer();
                 ReleaseWeaponWheelRenderer();
                 d2vr::psvr2::SubmitBothOff(d2vr::psvr2::TriggerOffReason::SessionEnd);
                 if (g_gameHwnd) ShowWindow(g_gameHwnd, SW_SHOWNA);
                 if(xrEndSession(g_xrSession)==XR_SUCCESS){g_adaptiveFPS.SessionEnded();g_appPacingBound=false;g_appHalfRate.Reset();}
                 g_xrRunning = false;
+#ifdef DARKNESS2_TXFG
+                if (g_autoWaitRunning) {
+                    g_autoWait.Stop();
+                    g_autoWaitRunning = false;
+                }
+                g_autoTicketHeld = false;
+                g_txfgRuntime.Close();
+#endif
                 g_displayRefresh.Stop();
                 g_steamRefresh.Stop();
                 g_trackedFrame.open=false;
@@ -6097,27 +6334,43 @@ bool EnsureSwapchains(UINT w, UINT h) {
     static bool reportedNoFormats = false;
     const ULONGLONG now = GetTickCount64();
     if (now < retryAfter) return false;
-    g_eyePairReady=false;
-    NisEyeReleaseSources();
-    DlssEyeReleaseSources();
-    g_eyeCacheW=g_eyeCacheH=0;
+    StopDecoupledPresenter();
+#ifdef DARKNESS2_TXFG
+    if (g_autoWaitRunning) {
+        g_autoWait.SetGapAllowed(false);
+        g_autoWait.Stop();
+        g_autoWaitRunning = false;
+        g_autoTicketHeld = false;
+    }
+#endif
+    {
+        // Scope game D3D11 lock strictly to D3D11 texture/RTV cleanup/creation; never hold
+        // any D3D11 multithread lock across OpenXR xrDestroySwapchain/xrCreateSwapchain calls.
+        Ctx11Lock ctxGuard(g_d3d11Multithread);
+        g_eyePairReady = false;
+        NisEyeReleaseSources();
+        DlssEyeReleaseSources();
+        g_eyeCacheW = g_eyeCacheH = 0;
+        for (int e = 0; e < 2; ++e) {
+            if (g_eyeRTV[e]) {
+                g_eyeRTV[e]->Release();
+                g_eyeRTV[e] = nullptr;
+            }
+            if (g_eyeCache[e]) {
+                g_eyeCache[e]->Release();
+                g_eyeCache[e] = nullptr;
+            }
+        }
+    }
     for (int e = 0; e < 2; ++e) {
         if (g_swapchain[e]) {
-            if(XR_FAILED(xrDestroySwapchain(g_swapchain[e])))return false;
+            if (XR_FAILED(xrDestroySwapchain(g_swapchain[e]))) return false;
             g_swapchain[e] = XR_NULL_HANDLE;
         }
-        g_scWrite[e]={};
+        g_scWrite[e] = {};
         if (g_scImages[e]) {
             delete[] g_scImages[e];
             g_scImages[e] = nullptr;
-        }
-        if (g_eyeRTV[e]) {
-            g_eyeRTV[e]->Release();
-            g_eyeRTV[e] = nullptr;
-        }
-        if (g_eyeCache[e]) {
-            g_eyeCache[e]->Release();
-            g_eyeCache[e] = nullptr;
         }
     }
 
@@ -6157,7 +6410,7 @@ bool EnsureSwapchains(UINT w, UINT h) {
         sci.mipCount = 1;
         if (XR_FAILED(xrCreateSwapchain(g_xrSession, &sci, &g_swapchain[e]))) return false;
 
-        xrEnumerateSwapchainImages(g_swapchain[e], 0, &g_scCount[e], nullptr);
+        xrEnumerateSwapchainImages(g_xrSession ? g_swapchain[e] : g_swapchain[e], 0, &g_scCount[e], nullptr);
         auto* imgs = new XrSwapchainImageD3D11KHR[g_scCount[e]];
         for (uint32_t i = 0; i < g_scCount[e]; ++i) imgs[i] = { XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR };
         xrEnumerateSwapchainImages(g_swapchain[e], g_scCount[e], &g_scCount[e],
@@ -6188,6 +6441,13 @@ bool EnsureSwapchains(UINT w, UINT h) {
     g_scW = w;
     g_scH = h;
     g_eyeCacheW=cacheW;g_eyeCacheH=cacheH;
+    if (g_xrDecoupled.active) (void)g_xrDecoupled.EnsureRing(w, h);
+#ifdef DARKNESS2_TXFG
+    g_txfgRuntime.Configure(g_txfgXrApi, g_xrSession, XrDevice11(), XrContext11(), w, h,
+                            static_cast<DXGI_FORMAT>(fmt), D2TxfgLogAdapter,
+                            XrMultithread11(),
+                            g_xrDecoupled.active ? g_xrDecoupled.xrTxfgContextState.Get() : g_txfgContextState);
+#endif
     Log("Stereo swapchains [0,1] %ux%u eyeCache=%ux%u count=(%u,%u)", w, h,cacheW,cacheH,g_scCount[0],g_scCount[1]);
     return true;
 }
@@ -6400,12 +6660,25 @@ bool CopyFrame(IDirect3DDevice9* dev) {
 #include "controller_menu_projection.inl"
 
 static bool WriteTextureToSwapchain(XrSwapchain sc, ID3D11Texture2D** scImages, ID3D11Texture2D* srcTex,
-                                    const XrCompositionLayerProjectionView* pointerView=nullptr) {
+                                    const XrCompositionLayerProjectionView* pointerView=nullptr,
+                                    ID3D11Texture2D** outXrCopyTex=nullptr) {
 #ifdef D2VR_MATCHED_CAPTURE
     d2vr_cpu_sync::Scope cpuSwapchain(d2vr_cpu_sync::XrSwapchainTotal);
 #endif
     const unsigned eye=sc && sc==g_swapchain[0]?0u:sc && sc==g_swapchain[1]?1u:2u;
-    if(eye>=2 || !scImages || scImages!=g_scImages[eye] || !g_scCount[eye] || !srcTex || !g_ctx11)return false;
+    if(eye>=2 || !scImages || scImages!=g_scImages[eye] || !g_scCount[eye] || !srcTex || !g_ctx11 || !XrContext11())return false;
+    std::uint64_t bridgeFenceVal = 0;
+    ID3D11Texture2D* copySrc = srcTex;
+    if (g_xrDecoupled.active && g_xrDecoupled.EnsureRing(g_scW, g_scH)) {
+        Ctx11Lock gameLock(g_d3d11Multithread);
+        ID3D11Texture2D* gameDst = g_xrDecoupled.ring[0].gameTex[eye].Get();
+        g_ctx11->CopyResource(gameDst, srcTex);
+#ifdef D2VR_MATCHED_CAPTURE
+        if(pointerView)DrawProjectedMenuPointer(gameDst,eye,*pointerView);
+#endif
+        bridgeFenceVal = g_xrDecoupled.SignalGameAndFlush();
+        copySrc = g_xrDecoupled.ring[0].xrTex[eye].Get();
+    }
     auto& state=g_scWrite[eye];
     if(!state.acquired) {
         XrSwapchainImageAcquireInfo ai{ XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO };
@@ -6414,7 +6687,7 @@ static bool WriteTextureToSwapchain(XrSwapchain sc, ID3D11Texture2D** scImages, 
         state.acquired=true;state.waited=false;state.publishable=acquired==XR_SUCCESS;
     }
     XrSwapchainImageWaitInfo wi{ XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO };
-    wi.timeout = XR_INFINITE_DURATION;
+    wi.timeout = 5'000'000;
     if(!state.waited) {
         XrResult waitResult;
         {
@@ -6423,27 +6696,33 @@ static bool WriteTextureToSwapchain(XrSwapchain sc, ID3D11Texture2D** scImages, 
 #endif
             waitResult=xrWaitSwapchainImage(sc, &wi);
         }
-        // TIMEOUT_EXPIRED is positive but grants no image access. Keep this
-        // acquisition and retry its wait next frame, never acquire another or
-        // release an image that has not become available (OpenXR rendering spec).
         if(XR_FAILED(waitResult) || waitResult==XR_TIMEOUT_EXPIRED)return false;
         state.waited=true;state.publishable=state.publishable && waitResult==XR_SUCCESS;
     }
     const bool ok=state.publishable && state.index<g_scCount[eye] && scImages[state.index];
     if(ok) {
-        g_ctx11->CopyResource(scImages[state.index],srcTex);
+        if (g_xrDecoupled.active) {
+            if (bridgeFenceVal && g_xrDecoupled.xrCtx4 && g_xrDecoupled.xrFence) {
+                Ctx11Lock xrLock(XrMultithread11());
+                g_xrDecoupled.xrCtx4->Wait(g_xrDecoupled.xrFence.Get(), bridgeFenceVal);
+                XrContext11()->CopyResource(scImages[state.index], copySrc);
+                XrContext11()->Flush();
+                if (outXrCopyTex) *outXrCopyTex = copySrc;
+            }
+        } else {
+            Ctx11Lock gameLock(g_d3d11Multithread);
+            g_ctx11->CopyResource(scImages[state.index], srcTex);
 #ifdef D2VR_MATCHED_CAPTURE
-        if(pointerView)DrawProjectedMenuPointer(scImages[state.index],eye,*pointerView);
+            if(pointerView)DrawProjectedMenuPointer(scImages[state.index],eye,*pointerView);
 #else
-        (void)pointerView;
+            (void)pointerView;
 #endif
+            if (outXrCopyTex) *outXrCopyTex = scImages[state.index];
+        }
     }
     XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
     const XrResult releaseResult = xrReleaseSwapchainImage(sc, &ri);
-    // Failed release retains the waited acquisition; retry release without a
-    // second wait. Successful session-loss cleanup still cannot publish a pair.
     if(XR_SUCCEEDED(releaseResult))state={};
-    // A copied image is not available to the compositor until release succeeds.
     return ok && releaseResult==XR_SUCCESS;
 }
 
@@ -6452,13 +6731,37 @@ static bool WriteTextureToSwapchain(XrSwapchain sc, ID3D11Texture2D** scImages, 
 #include "controller_menu_laser.inl"
 #include "weapon_wheel_renderer.inl"
 
+static void FinishTrackedFrameState() noexcept {
+    if (g_haveViews) {
+        g_renderEyePose[0] = g_eyePose[0];
+        g_renderEyePose[1] = g_eyePose[1];
+        g_renderEyeFov[0] = g_eyeFov[0];
+        g_renderEyeFov[1] = g_eyeFov[1];
+        g_renderHaveViews = true;
+    }
+    g_had3DCameraThisFrame = false;
+    g_hadWorldDrawThisFrame = false;
+    g_3dCamCallsThisFrame = 0;
+    g_depthCapturedThisFrame = false;
+    g_lastStage = 21;
+}
+
 void SubmitXR(IDirect3DDevice9* dev) {
     if (g_disableOpenXR) return;
     g_lastStage = 20;
 
-    if (!g_xrReady) return;
-    if (!g_xrRunning) return;
-    if (!g_trackedFrame.open) { g_eyePairReady = false; return; }
+    if (!g_xrReady || !g_xrRunning || !g_trackedFrame.open) {
+        g_eyePairReady = false;
+        g_trackedFrame.autoDeferredBegin = false;
+#ifdef DARKNESS2_TXFG
+        if (g_autoTicketHeld) {
+            g_autoWait.SetGapAllowed(false);
+            g_autoWait.Complete();
+            g_autoTicketHeld = false;
+        }
+#endif
+        return;
+    }
     const XrFrameState fs = g_trackedFrame.state;
 
     const bool wasWorldActive=g_in3DGameplayMode;
@@ -6490,6 +6793,11 @@ void SubmitXR(IDirect3DDevice9* dev) {
     XrCompositionLayerProjectionView projViews[2]{};
 
     bool havePixels = false;
+#ifdef DARKNESS2_TXFG
+    bool txfgNativeFresh = false;
+    bool txfgSubstituted = false;
+    float txfgGpuMs = 0.0f;
+#endif
     // SubmitMode 4: also submit the completed same-frame pair while the runtime reports
     // shouldRender=false (SYNCHRONIZED). Evidence 2026-10-31 18:11: SteamVR kept the session
     // SYNCHRONIZED with the HMD worn while we submitted 0 layers at ~63/s ("Oczekiwanie").
@@ -6520,6 +6828,7 @@ void SubmitXR(IDirect3DDevice9* dev) {
         }
     }
 
+    Ctx11Lock submitCtxGuard(g_d3d11Multithread);
     if (havePixels) {
         if(g_submitMode==4)
             ResolveHeadGeometryBackgroundPose(g_had3DCameraThisFrame,g_frameEyeParams[0].headGeometry);
@@ -6690,9 +6999,156 @@ void SubmitXR(IDirect3DDevice9* dev) {
                 if(!cinema && fs.shouldRender)RecordProjectedMenuSurface();
 #endif
             }
+            if (g_decoupledRunning.load(std::memory_order_acquire)) {
+                bool slotPublished = false;
+                uint32_t decoupledWorldLayers = 0;
+                uint32_t decoupledTotalLayers = 0;
+                uint32_t decoupledLaserLayers = 0;
+                uint32_t decoupledAmmoLayers = 0;
+                if (submitted[0] && submitted[1]) {
+                    const int slotIdx = g_xrDecoupled.AcquireWriteSlot();
+                    if (slotIdx >= 0) {
+                        auto& sl = g_xrDecoupled.ring[static_cast<std::size_t>(slotIdx)];
+                        sl.copyOk = false;
+                        sl.cinema = cinema;
+                        sl.in3DGameplay = g_in3DGameplayMode;
+                        sl.txfgEligible = false;
+                        sl.shouldRender = fs.shouldRender != XR_FALSE;
+                        sl.haveViews = g_haveViews;
+                        sl.renderTrackingValid = g_trackedFrame.renderTrackingValid;
+                        sl.cinemaCount = 0;
+                        sl.extraQuadCount = 0;
+                        sl.hasSettingsQuad = false;
+                        sl.frameId = g_trackedFrame.id;
+                        QueryPerformanceCounter(&sl.entryQpc);
+
+                        for (int e = 0; e < 2; ++e) {
+                            g_ctx11->CopyResource(sl.gameTex[e].Get(), submitted[e]);
+#ifdef D2VR_MATCHED_CAPTURE
+                            if (!cinema) DrawProjectedMenuPointer(sl.gameTex[e].Get(), e, projViews[e]);
+#endif
+                        }
+                        const std::uint64_t fval = g_xrDecoupled.SignalGameAndFlush();
+                        if (submitCtxGuard.mt) { submitCtxGuard.mt->Leave(); submitCtxGuard.mt = nullptr; }
+
+                        sl.projViews[0] = projViews[0];
+                        sl.projViews[1] = projViews[1];
+                        if (cinema) {
+                            const auto& lf=projViews[0].fov;const auto& rf=projViews[1].fov;
+                            const float hx=std::min(-lf.angleLeft,-rf.angleLeft);
+                            const float hy=std::min(lf.angleUp,rf.angleUp);
+                            const bool video=cinemaMode==d2vr_cinema::Mode::Video2D;
+                            const float screenAspect=video?aspect:std::tan(hx)/std::tan(hy);
+                            if(std::isfinite(screenAspect) && screenAspect>.1f && screenAspect<10.f) {
+                                for(int e=0;e<2;++e) {
+                                    auto& q=sl.cinemaEyes[e];q={XR_TYPE_COMPOSITION_LAYER_QUAD};
+                                    q.space=g_xrSpace;q.pose=g_cinematicScreenPose;
+                                    q.eyeVisibility=e?XR_EYE_VISIBILITY_RIGHT:XR_EYE_VISIBILITY_LEFT;
+                                    const int image=cinemaMode==d2vr_cinema::Mode::Video2D?0:e;
+                                    q.subImage=projViews[image].subImage;
+                                    const auto& f=projViews[image].fov;
+                                    const float cx=video?1.f:d2vr_cinema::CommonCrop(-f.angleLeft,hx);
+                                    const float cy=video?1.f:d2vr_cinema::CommonCrop(f.angleUp,hy);
+                                    const int w=std::max(1,int(g_scW*cx)),h=std::max(1,int(g_scH*cy));
+                                    q.subImage.imageRect={{(int(g_scW)-w)/2,(int(g_scH)-h)/2},{w,h}};
+                                    q.size={g_cinemaWidthM,g_cinemaWidthM/screenAspect};
+                                    if(e==0 && frontMenu)RecordMenuSurface(q,video);
+                                }
+                                sl.cinemaCount = 2;
+                                decoupledWorldLayers = 2;
+                            }
+                        } else {
+#ifdef D2VR_MATCHED_CAPTURE
+                            matched_capture::Submission(sl.projViews);
+#endif
+                            decoupledWorldLayers = 1;
+#ifdef D2VR_MATCHED_CAPTURE
+                            sl.txfgEligible = g_in3DGameplayMode && !MenuConfirmActive() && !g_vrSettings.Visible();
+#else
+                            sl.txfgEligible = g_in3DGameplayMode && !g_vrSettings.Visible();
+#endif
+                        }
+
+                        // Collect compositor overlay quads using XrContext11() (non-blocking timeout=0).
+                        if (decoupledWorldLayers > 0) {
+                            ObserveNativeActionMovies();
+                            const XrCompositionLayerBaseHeader* oLayers[8]{};
+                            oLayers[0] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj);
+                            uint32_t oCount = 1;
+#ifdef D2VR_MATCHED_CAPTURE
+                            AppendWeaponLaserLayers(oLayers, oCount, 8, weaponLaserQuads, fs.shouldRender);
+                            decoupledLaserLayers = oCount - 1;
+#endif
+                            bool oSettingsSubmitted = false;
+                            if (g_vrSettings.Visible()) {
+#ifdef D2VR_MATCHED_CAPTURE
+                                if(g_in3DGameplayMode && !CinemaSceneThisFrame() && MenuConfirmActive() &&
+                                   g_nativeCameraCoverConfirmed && g_nativeUiReferencePx>0 && g_nativeUiReferencePy>0) {
+                                    auto menuPose=HeadCenterPose(g_eyePose[0],g_eyePose[1]);
+                                    double q[4];
+                                    if(d2vr_menu::detail::Pose(menuPose,q)) {
+                                        const auto forward=d2vr_menu::detail::Rotate(q,{0,0,-1.5});
+                                        menuPose.position.x+=float(forward.x);menuPose.position.y+=float(forward.y);
+                                        menuPose.position.z+=float(forward.z);
+                                        g_vrSettings.AnchorMenu(menuPose,3.f*1.55f/g_nativeUiReferencePx,
+                                            3.f*1.55f/g_nativeUiReferencePy,g_xrSpace);
+                                    }
+                                }
+#endif
+                                const auto settingsResult = g_xrSessionState != XR_SESSION_STATE_FOCUSED ? VrSettingsRender::Failed :
+                                    !fs.shouldRender ? VrSettingsRender::Pending : RenderVrSettings(settingsQuad);
+                                if (settingsResult == VrSettingsRender::Ready) {
+                                    const bool showLaser = g_haveViews && g_vrSettingsRenderer.Laser(settingsQuad, g_trackedFrame.id,
+                                        HeadCenterPose(g_eyePose[0], g_eyePose[1]), settingsLaser);
+                                    if (oCount < 8) oLayers[oCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&settingsQuad);
+                                    if (showLaser && oCount < 8) oLayers[oCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&settingsLaser);
+                                    oSettingsSubmitted = true;
+                                } else if (settingsResult == VrSettingsRender::Pending) g_vrSettings.SuspendSurface();
+                                else g_vrSettings.Submitted(false);
+                            }
+                            decoupledAmmoLayers = oSettingsSubmitted ? 0 :
+                                AppendWeaponWheelLayers(oLayers, oCount, 8, wheelQuads, fs.shouldRender);
+#ifdef D2VR_MATCHED_CAPTURE
+                            AppendControllerMenuLaser(oLayers, oCount, 8, menuLaserQuads, fs.shouldRender);
+#endif
+                            for (uint32_t i = 1; i < oCount && sl.extraQuadCount < 6; ++i) {
+                                if (oLayers[i] && oLayers[i]->type == XR_TYPE_COMPOSITION_LAYER_QUAD) {
+                                    sl.extraQuads[sl.extraQuadCount++] = *reinterpret_cast<const XrCompositionLayerQuad*>(oLayers[i]);
+                                }
+                            }
+                            sl.hasSettingsQuad = oSettingsSubmitted;
+                            if (oSettingsSubmitted) g_vrSettings.Submitted(true);
+                            decoupledTotalLayers = decoupledWorldLayers + sl.extraQuadCount;
+                        }
+                        sl.copyOk = (fval != 0);
+                        g_xrDecoupled.PublishSlot(slotIdx, fval);
+                        slotPublished = sl.copyOk;
+                    }
+                }
+                if (submitCtxGuard.mt) { submitCtxGuard.mt->Leave(); submitCtxGuard.mt = nullptr; }
+#ifdef D2VR_MATCHED_CAPTURE
+                AcquireSRWLockExclusive(&g_menuSurfaceLock);
+                g_menuSurface.submitted = slotPublished && fs.shouldRender && decoupledWorldLayers &&
+                    g_menuSurface.frame == g_trackedFrame.id && NativeMenuPresentationActive();
+                ReleaseSRWLockExclusive(&g_menuSurfaceLock);
+#endif
+                AdaptiveStereoSubmitted(slotPublished ? XR_SUCCESS : XR_ERROR_RUNTIME_FAILURE, havePixels, decoupledWorldLayers);
+#ifdef D2VR_MATCHED_CAPTURE
+                matched_capture::FinishSubmission(slotPublished ? XR_SUCCESS : XR_ERROR_RUNTIME_FAILURE,
+                    decoupledWorldLayers, decoupledTotalLayers, decoupledLaserLayers, decoupledAmmoLayers,
+                    worldGap, observationDelay);
+#endif
+                g_trackedFrame.open = false;
+                g_trackedFrame.autoDeferredBegin = false;
+                if (slotPublished) InterlockedExchange(&g_xrSubmittedThisFrame, 1);
+                FinishTrackedFrameState();
+                return;
+            }
+            if (submitCtxGuard.mt) { submitCtxGuard.mt->Leave(); submitCtxGuard.mt = nullptr; }
+            ID3D11Texture2D* txfgEyeSrc[2]{};
             if(submitted[0] && submitted[1] &&
-               WriteTextureToSwapchain(g_swapchain[0],g_scImages[0],submitted[0],cinema?nullptr:&projViews[0]) &&
-               WriteTextureToSwapchain(g_swapchain[1],g_scImages[1],submitted[1],cinema?nullptr:&projViews[1])) {
+               WriteTextureToSwapchain(g_swapchain[0],g_scImages[0],submitted[0],cinema?nullptr:&projViews[0],&txfgEyeSrc[0]) &&
+               WriteTextureToSwapchain(g_swapchain[1],g_scImages[1],submitted[1],cinema?nullptr:&projViews[1],&txfgEyeSrc[1])) {
 #ifdef D2VR_MATCHED_CAPTURE
                 matched_capture::Submission(projViews);
 #endif
@@ -6726,9 +7182,18 @@ void SubmitXR(IDirect3DDevice9* dev) {
                         }
                         layerCount=2;
                     }
+#ifdef DARKNESS2_TXFG
+                    g_txfgRuntime.NoteDiscontinuity();
+#endif
                 } else {
                     layers[0] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj);
                     layerCount = 1;
+#ifdef DARKNESS2_TXFG
+                    txfgNativeFresh = true;
+                    g_txfgRuntime.OnNativeStereoEyes(
+                        txfgEyeSrc[0] ? txfgEyeSrc[0] : submitted[0],
+                        txfgEyeSrc[1] ? txfgEyeSrc[1] : submitted[1], proj, fs.predictedDisplayTime);
+#endif
                 }
             }
         } else
@@ -6736,6 +7201,7 @@ void SubmitXR(IDirect3DDevice9* dev) {
         // Using the same frustum-aligned projection in both menus and gameplay prevents any jarring
         // transition flashes between Cinema Quad and Stereo Projection!
         if (g_submitMode == 0 || g_submitMode == 1) {
+            if (submitCtxGuard.mt) { submitCtxGuard.mt->Leave(); submitCtxGuard.mt = nullptr; }
             const bool swapEyes = (g_submitMode == 1);
             // Polarity confirmed working by user: left eye positive disparity, right eye negative disparity
             const float leftSign = swapEyes ? -1.0f : +1.0f;
@@ -6847,6 +7313,7 @@ void SubmitXR(IDirect3DDevice9* dev) {
                 layerCount = 1;
             }
         } else {
+            if (submitCtxGuard.mt) { submitCtxGuard.mt->Leave(); submitCtxGuard.mt = nullptr; }
             g_ctx11->CopyResource(g_eyeCache[0], g_upload);
             if (WriteTextureToSwapchain(g_swapchain[0], g_scImages[0], g_eyeCache[0])) {
                 if (g_submitMode != 3) {
@@ -6890,9 +7357,38 @@ void SubmitXR(IDirect3DDevice9* dev) {
                 g_frames, (int)fs.shouldRender, layerCount, g_submitMode, g_trackingSubMode,
                 g_3dCamCallsThisFrame, (int)g_in3DGameplayMode, (int)g_depthHasVariance);
         }
+    } else if (g_decoupledRunning.load(std::memory_order_acquire)) {
+        // Decoupled presenter owns xrBeginFrame / xrEndFrame; never fall through to g_autoWait or main-thread xrEndFrame.
+        if (submitCtxGuard.mt) { submitCtxGuard.mt->Leave(); submitCtxGuard.mt = nullptr; }
+        AdaptiveStereoSubmitted(XR_SUCCESS, false, 0);
+#ifdef D2VR_MATCHED_CAPTURE
+        matched_capture::FinishSubmission(XR_SUCCESS, 0, 0, 0, 0, worldGap, observationDelay);
+#endif
+        g_trackedFrame.open = false;
+        g_trackedFrame.autoDeferredBegin = false;
+        FinishTrackedFrameState();
+        return;
     }
 
     ObserveNativeActionMovies(); // menus also exist before any 3D player view
+#ifdef DARKNESS2_TXFG
+    {
+        const auto txfgCfg = d2vr_txfg::LoadLive();
+        if (g_submitMode == 4 && !havePixels && layerCount == 0 && (fs.shouldRender || submitWhileHidden) &&
+            txfgCfg.frameGenEnabled) {
+            XrFrameEndInfo txfgFei{ XR_TYPE_FRAME_END_INFO };
+            txfgFei.displayTime = fs.predictedDisplayTime;
+            txfgFei.layerCount = 0;
+            txfgFei.layers = nullptr;
+            if (g_txfgRuntime.TrySubstituteSynthetic(fs.predictedDisplayTime, txfgFei, txfgGpuMs) &&
+                txfgFei.layerCount >= 1 && txfgFei.layers) {
+                layers[0] = txfgFei.layers[0];
+                layerCount = 1;
+                txfgSubstituted = true;
+            }
+        }
+    }
+#endif
 #ifdef D2VR_MATCHED_CAPTURE
     if(g_submitMode!=4 && layerCount && fs.shouldRender)RecordProjectedMenuSurface();
 #endif
@@ -6944,13 +7440,47 @@ void SubmitXR(IDirect3DDevice9* dev) {
     fei.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
     fei.layerCount = layerCount;
     fei.layers = layerCount ? layers : nullptr;
-    XrResult endR;
+    if (submitCtxGuard.mt) { submitCtxGuard.mt->Leave(); submitCtxGuard.mt = nullptr; }
+    XrResult endR = XR_SUCCESS;
+    XrTime submittedTime = fs.predictedDisplayTime;
+#ifdef DARKNESS2_TXFG
+    if (g_trackedFrame.autoDeferredBegin) {
+        XrFrameState submitFs{ XR_TYPE_FRAME_STATE };
+        if (g_autoWaitRunning && g_autoWait.Take(submitFs)) {
+            g_autoTicketHeld = true;
+            const XrResult br = xrBeginFrame(g_xrSession, nullptr);
+            if (XR_SUCCEEDED(br)) {
+                submittedTime = submitFs.predictedDisplayTime;
+                fei.displayTime = submittedTime;
+#ifdef D2VR_MATCHED_CAPTURE
+                d2vr_cpu_sync::Scope cpuEnd(d2vr_cpu_sync::XrEnd);
+#endif
+                endR = xrEndFrame(g_xrSession, &fei);
+            } else {
+                endR = br;
+            }
+        } else {
+            endR = XR_ERROR_SESSION_NOT_RUNNING;
+        }
+    } else
+#endif
     {
 #ifdef D2VR_MATCHED_CAPTURE
         d2vr_cpu_sync::Scope cpuEnd(d2vr_cpu_sync::XrEnd);
 #endif
         endR=xrEndFrame(g_xrSession, &fei);
     }
+#ifdef DARKNESS2_TXFG
+    g_txfgRuntime.AfterEndFrame(endR == XR_SUCCESS, txfgNativeFresh, txfgSubstituted,
+                                txfgGpuMs, submittedTime, static_cast<unsigned>(g_trackedFrame.id));
+    if (g_autoTicketHeld) {
+        g_autoWait.SetGapAllowed(endR == XR_SUCCESS && txfgNativeFresh && g_in3DGameplayMode);
+        g_autoWait.Complete();
+        g_autoTicketHeld = false;
+    } else {
+        g_autoWait.SetGapAllowed(false);
+    }
+#endif
     if(settingsSubmitted)g_vrSettings.Submitted(endR==XR_SUCCESS);
 #ifdef D2VR_MATCHED_CAPTURE
     AcquireSRWLockExclusive(&g_menuSurfaceLock);
@@ -6965,6 +7495,7 @@ void SubmitXR(IDirect3DDevice9* dev) {
                                       worldGap,observationDelay);
 #endif
     g_trackedFrame.open = false;
+    g_trackedFrame.autoDeferredBegin = false;
     const ULONGLONG frameMs = GetTickCount64() - g_trackedFrame.startedMs;
     if ((g_trackedFrame.id % 300) == 0)
         Log("[FrameContext] id=%llu time=%lld period=%.3fms CPU-window=%llums layers=%u tracking=0x%llX pair=%ld",
@@ -6996,18 +7527,383 @@ void SubmitXR(IDirect3DDevice9* dev) {
     static int endFail = 0;
     if (XR_FAILED(endR) && endFail++ < 5) Log("xrEndFrame failed %d", (int)endR);
 
-    if (g_haveViews) {
-        g_renderEyePose[0] = g_eyePose[0];
-        g_renderEyePose[1] = g_eyePose[1];
-        g_renderEyeFov[0] = g_eyeFov[0];
-        g_renderEyeFov[1] = g_eyeFov[1];
-        g_renderHaveViews = true;
+    FinishTrackedFrameState();
+}
+
+#ifdef DARKNESS2_TXFG
+static void AutoWaitGapCallback(const XrFrameState& gapFs, bool stopping) noexcept {
+    if (stopping || !g_xrReady || !g_xrRunning || g_xrSession == XR_NULL_HANDLE) return;
+    const auto lc = d2vr_txfg::LoadLive();
+    if (lc.frameGenMode != d2vr_txfg::FgAuto || g_submitMode != 4) return;
+    XrFrameBeginInfo fbi{ XR_TYPE_FRAME_BEGIN_INFO };
+    if (XR_FAILED(xrBeginFrame(g_xrSession, &fbi))) return;
+    XrFrameEndInfo fei{ XR_TYPE_FRAME_END_INFO };
+    fei.displayTime = gapFs.predictedDisplayTime;
+    fei.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+    fei.layerCount = 0;
+    fei.layers = nullptr;
+    bool substituted = false;
+    float gpuMs = 0.0f;
+    if (g_txfgRuntime.TrySubstituteSynthetic(gapFs.predictedDisplayTime, fei, gpuMs) &&
+        fei.layerCount >= 1 && fei.layers) {
+        substituted = true;
+    } else {
+        (void)g_txfgRuntime.FillLastNativeProjection(fei);
     }
-    g_had3DCameraThisFrame = false;
-    g_hadWorldDrawThisFrame = false;
-    g_3dCamCallsThisFrame = 0;
-    g_depthCapturedThisFrame = false;
-    g_lastStage = 21;
+    const XrResult endR = xrEndFrame(g_xrSession, &fei);
+    g_txfgRuntime.AfterEndFrame(endR == XR_SUCCESS, false, substituted, gpuMs,
+                                gapFs.predictedDisplayTime, static_cast<unsigned>(g_trackedFrame.id));
+    if (XR_FAILED(endR) || fei.layerCount == 0) {
+        g_autoWait.SetGapAllowed(false);
+    }
+    if (g_txfgGapLogCount < 6) {
+        ++g_txfgGapLogCount;
+        Log("[TXRFG:AutoGap] #%u sub=%d endR=%d gpuMs=%.2f time=%lld",
+            g_txfgGapLogCount, int(substituted), (int)endR, double(gpuMs), (long long)gapFs.predictedDisplayTime);
+    }
+}
+#endif
+
+static DWORD WINAPI DecoupledPresenterThreadProc(void*) noexcept {
+    Log("[XRAuto] Decoupled 90 Hz D3D11 presenter started (gpuPriority=%d)", g_xrDecoupled.gpuPriority);
+    LARGE_INTEGER freq{};
+    QueryPerformanceFrequency(&freq);
+    auto msBetween = [&](const LARGE_INTEGER& a, const LARGE_INTEGER& b) {
+        return static_cast<double>(b.QuadPart - a.QuadPart) * 1000.0 / static_cast<double>(freq.QuadPart);
+    };
+
+    std::uint64_t lastNativeSerial = 0;
+    XrTime lastNativeDisplay = 0;
+    unsigned consecutiveGaps = 0;
+
+    bool haveLast = false;
+    bool lastCinema = false;
+    bool lastTxfgEligible = false;
+    std::uint64_t lastFrameId = 0;
+    XrCompositionLayerProjection lastProj{ XR_TYPE_COMPOSITION_LAYER_PROJECTION };
+    XrCompositionLayerProjectionView lastProjViews[2]{};
+    XrCompositionLayerQuad lastCinemaEyes[2]{};
+    uint32_t lastCinemaCount = 0;
+    XrCompositionLayerQuad lastExtraQuads[6]{};
+    uint32_t lastExtraQuadCount = 0;
+
+    struct PresenterScState {
+        bool acquired = false;
+        bool waited = false;
+        uint32_t idx = 0;
+    } scState[2]{};
+
+    ULONGLONG winStartMs = GetTickCount64();
+    unsigned winNative = 0, winGen = 0, winRep = 0, winTimingN = 0;
+    double winWaitMs = 0.0, winBeginMs = 0.0, winWorkMs = 0.0, winEndMs = 0.0;
+
+    while (!g_decoupledStop.load(std::memory_order_acquire) && g_xrReady && g_xrRunning && g_xrSession != XR_NULL_HANDLE) {
+        XrFrameState fs{ XR_TYPE_FRAME_STATE };
+        XrFrameWaitInfo fwi{ XR_TYPE_FRAME_WAIT_INFO };
+        LARGE_INTEGER t0{}, t1{}, t2{}, t3{}, t4{};
+        QueryPerformanceCounter(&t0);
+        const XrResult wr = xrWaitFrame(g_xrSession, &fwi, &fs);
+        QueryPerformanceCounter(&t1);
+        if (XR_FAILED(wr) || wr == XR_SESSION_LOSS_PENDING) {
+            break;
+        }
+        if (g_decoupledStop.load(std::memory_order_acquire)) {
+            // Drain the awaited OpenXR frame so the main thread's next xrWaitFrame never deadlocks.
+            XrFrameBeginInfo drainFbi{ XR_TYPE_FRAME_BEGIN_INFO };
+            if (XR_SUCCEEDED(xrBeginFrame(g_xrSession, &drainFbi))) {
+                XrFrameEndInfo drainFei{ XR_TYPE_FRAME_END_INFO };
+                drainFei.displayTime = fs.predictedDisplayTime;
+                drainFei.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+                drainFei.layerCount = 0;
+                drainFei.layers = nullptr;
+                (void)xrEndFrame(g_xrSession, &drainFei);
+            }
+            break;
+        }
+        g_xrDecoupled.SetLatestFrame(fs);
+
+        XrFrameBeginInfo fbi{ XR_TYPE_FRAME_BEGIN_INFO };
+        const XrResult br = xrBeginFrame(g_xrSession, &fbi);
+        QueryPerformanceCounter(&t2);
+        if (XR_FAILED(br)) {
+            continue;
+        }
+
+        const XrDuration dueThresh =
+            (std::max)(fs.predictedDisplayPeriod * 3 / 2, static_cast<XrDuration>(16'000'000LL));
+        const bool nativeDue = (lastNativeSerial == 0) ||
+                               (lastNativeDisplay > 0 && (fs.predictedDisplayTime - lastNativeDisplay) >= dueThresh);
+        const DWORD waitMs = (lastNativeSerial == 0 || nativeDue) ? 4u : 0u;
+        const int slotIdx = g_xrDecoupled.PromoteReadySlot(lastNativeSerial, waitMs);
+
+        const XrCompositionLayerBaseHeader* layers[8]{};
+        uint32_t layerCount = 0;
+        bool txfgNativeFresh = false;
+        bool txfgSubstituted = false;
+        float txfgGpuMs = 0.0f;
+
+        if (slotIdx >= 0) {
+            auto& sl = g_xrDecoupled.ring[static_cast<std::size_t>(slotIdx)];
+            bool copyOk = sl.copyOk && g_swapchain[0] && g_swapchain[1];
+            for (int e = 0; e < 2 && copyOk; ++e) {
+                if (!scState[e].acquired) {
+                    XrSwapchainImageAcquireInfo ai{ XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO };
+                    if (XR_FAILED(xrAcquireSwapchainImage(g_swapchain[e], &ai, &scState[e].idx))) {
+                        copyOk = false;
+                        break;
+                    }
+                    scState[e].acquired = true;
+                    scState[e].waited = false;
+                }
+                if (scState[e].acquired && !scState[e].waited) {
+                    XrSwapchainImageWaitInfo wi{ XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO };
+                    wi.timeout = 5'000'000;
+                    const XrResult wrImg = xrWaitSwapchainImage(g_swapchain[e], &wi);
+                    scState[e].waited = (wrImg == XR_SUCCESS);
+                    if (!scState[e].waited) {
+                        copyOk = false;
+                        break;
+                    }
+                }
+                copyOk = scState[e].waited && scState[e].idx < g_scCount[e] && g_scImages[e][scState[e].idx] != nullptr;
+            }
+            if (copyOk && scState[0].waited && scState[1].waited) {
+                {
+                    Ctx11Lock xrLock(XrMultithread11());
+                    ID3D11DeviceContext* xrCtx = XrContext11();
+                    for (int e = 0; e < 2; ++e) {
+                        xrCtx->CopyResource(g_scImages[e][scState[e].idx], sl.xrTex[e].Get());
+                    }
+                    xrCtx->Flush();
+                }
+                for (int e = 0; e < 2; ++e) {
+                    XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
+                    if (XR_FAILED(xrReleaseSwapchainImage(g_swapchain[e], &ri))) {
+                        copyOk = false;
+                    } else {
+                        scState[e] = {};
+                    }
+                }
+            } else {
+                copyOk = false;
+            }
+
+            XrCompositionLayerProjection proj{ XR_TYPE_COMPOSITION_LAYER_PROJECTION };
+            XrCompositionLayerProjectionView pviews[2]{};
+            XrCompositionLayerQuad cinemaEyes[2]{};
+            XrCompositionLayerQuad extraQuads[6]{};
+            uint32_t extraCount = 0;
+
+            if (copyOk) {
+                for (int e = 0; e < 2; ++e) {
+                    pviews[e] = sl.projViews[e];
+                    pviews[e].subImage.swapchain = g_swapchain[e];
+                }
+                proj.layerFlags = 0;
+                proj.space = g_xrSpace;
+                proj.viewCount = 2;
+                proj.views = pviews;
+
+                if (sl.cinema && sl.cinemaCount == 2) {
+                    for (uint32_t e = 0; e < 2; ++e) {
+                        cinemaEyes[e] = sl.cinemaEyes[e];
+                        layers[e] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&cinemaEyes[e]);
+                    }
+                    layerCount = 2;
+#ifdef DARKNESS2_TXFG
+                    g_txfgRuntime.NoteDiscontinuity();
+#endif
+                } else {
+                    layers[0] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj);
+                    layerCount = 1;
+#ifdef DARKNESS2_TXFG
+                    if (sl.txfgEligible) {
+                        txfgNativeFresh = true;
+                        g_txfgRuntime.OnNativeStereoEyes(sl.xrTex[0].Get(), sl.xrTex[1].Get(), proj, fs.predictedDisplayTime);
+                    } else {
+                        g_txfgRuntime.NoteDiscontinuity();
+                    }
+#endif
+                }
+                for (uint32_t i = 0; i < sl.extraQuadCount && layerCount < 8; ++i) {
+                    extraQuads[extraCount] = sl.extraQuads[i];
+                    layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&extraQuads[extraCount]);
+                    ++extraCount;
+                }
+            }
+
+            // Fallback on transient swapchain wait timeout: repeat last valid frame rather than submitting 0 layers.
+            XrCompositionLayerProjection fallbackProj = lastProj;
+            XrCompositionLayerProjectionView fallbackViews[2]{lastProjViews[0], lastProjViews[1]};
+            fallbackProj.views = fallbackViews;
+            XrCompositionLayerQuad fallbackCinema[2]{lastCinemaEyes[0], lastCinemaEyes[1]};
+            XrCompositionLayerQuad fallbackExtra[6]{};
+            if (layerCount == 0 && haveLast && (fs.shouldRender || !lastCinema)) {
+                if (lastCinema && lastCinemaCount == 2) {
+                    layers[0] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&fallbackCinema[0]);
+                    layers[1] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&fallbackCinema[1]);
+                    layerCount = 2;
+                } else {
+                    layers[0] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&fallbackProj);
+                    layerCount = 1;
+                }
+                for (uint32_t i = 0; i < lastExtraQuadCount && layerCount < 8; ++i) {
+                    fallbackExtra[i] = lastExtraQuads[i];
+                    layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&fallbackExtra[i]);
+                }
+            }
+
+            XrFrameEndInfo fei{ XR_TYPE_FRAME_END_INFO };
+            fei.displayTime = fs.predictedDisplayTime;
+            fei.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+            fei.layerCount = layerCount;
+            fei.layers = layerCount ? layers : nullptr;
+            QueryPerformanceCounter(&t3);
+            const XrResult endR = xrEndFrame(g_xrSession, &fei);
+            QueryPerformanceCounter(&t4);
+
+#ifdef DARKNESS2_TXFG
+            g_txfgRuntime.AfterEndFrame(endR == XR_SUCCESS, txfgNativeFresh, false, 0.0f,
+                                        fs.predictedDisplayTime, static_cast<unsigned>(sl.frameId));
+#endif
+            if (XR_SUCCEEDED(endR) && layerCount > 0) {
+                ++winNative;
+                haveLast = true;
+                lastCinema = sl.cinema;
+                lastTxfgEligible = sl.txfgEligible && !sl.cinema && sl.in3DGameplay;
+                lastFrameId = sl.frameId;
+                lastProj = proj;
+                lastProjViews[0] = pviews[0];
+                lastProjViews[1] = pviews[1];
+                lastProj.views = lastProjViews;
+                lastCinemaEyes[0] = cinemaEyes[0];
+                lastCinemaEyes[1] = cinemaEyes[1];
+                lastCinemaCount = sl.cinema ? sl.cinemaCount : 0;
+                lastExtraQuadCount = extraCount;
+                for (uint32_t i = 0; i < extraCount; ++i) lastExtraQuads[i] = extraQuads[i];
+            }
+            lastNativeSerial = sl.meta.serial;
+            lastNativeDisplay = fs.predictedDisplayTime;
+            consecutiveGaps = 0;
+            g_xrDecoupled.FinishReadingSlot(slotIdx);
+        } else {
+            // Gap slot: synthesize causal 2x frame or repeat last native layers.
+            XrCompositionLayerProjection repeatProj = lastProj;
+            XrCompositionLayerProjectionView repeatViews[2]{lastProjViews[0], lastProjViews[1]};
+            repeatProj.views = repeatViews;
+            XrCompositionLayerQuad repeatCinema[2]{lastCinemaEyes[0], lastCinemaEyes[1]};
+            XrCompositionLayerQuad repeatExtra[6]{};
+
+            if (haveLast && (fs.shouldRender || !lastCinema)) {
+                if (lastCinema && lastCinemaCount == 2) {
+                    layers[0] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&repeatCinema[0]);
+                    layers[1] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&repeatCinema[1]);
+                    layerCount = 2;
+                } else {
+                    layers[0] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&repeatProj);
+                    layerCount = 1;
+                }
+                for (uint32_t i = 0; i < lastExtraQuadCount && layerCount < 8; ++i) {
+                    repeatExtra[i] = lastExtraQuads[i];
+                    layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&repeatExtra[i]);
+                }
+            }
+
+            XrFrameEndInfo fei{ XR_TYPE_FRAME_END_INFO };
+            fei.displayTime = fs.predictedDisplayTime;
+            fei.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+            fei.layerCount = layerCount;
+            fei.layers = layerCount ? layers : nullptr;
+
+#ifdef DARKNESS2_TXFG
+            if (haveLast && !lastCinema && lastTxfgEligible && consecutiveGaps < 1 && layerCount >= 1) {
+                if (g_txfgRuntime.TrySubstituteSynthetic(fs.predictedDisplayTime, fei, txfgGpuMs) &&
+                    fei.layerCount >= 1 && fei.layers) {
+                    txfgSubstituted = true;
+                }
+            }
+#endif
+            QueryPerformanceCounter(&t3);
+            const XrResult endR = xrEndFrame(g_xrSession, &fei);
+            QueryPerformanceCounter(&t4);
+#ifdef DARKNESS2_TXFG
+            g_txfgRuntime.AfterEndFrame(endR == XR_SUCCESS, false, txfgSubstituted, txfgGpuMs,
+                                        fs.predictedDisplayTime, static_cast<unsigned>(lastFrameId));
+#endif
+            if (XR_SUCCEEDED(endR) && fei.layerCount > 0) {
+                if (txfgSubstituted) ++winGen;
+                else ++winRep;
+                ++consecutiveGaps;
+            }
+        }
+
+        winWaitMs += msBetween(t0, t1);
+        winBeginMs += msBetween(t1, t2);
+        winWorkMs += msBetween(t2, t3);
+        winEndMs += msBetween(t3, t4);
+        ++winTimingN;
+
+        const ULONGLONG nowMs = GetTickCount64();
+        if (nowMs - winStartMs >= 10000) {
+            const double sec = static_cast<double>(nowMs - winStartMs) / 1000.0;
+            const double totalRate = static_cast<double>(winNative + winGen + winRep) / sec;
+            const double nT = winTimingN > 0 ? static_cast<double>(winTimingN) : 1.0;
+            Log("[XRAuto] %.1fs native=%u generated=%u repeated=%u (total=%.1f/s) | decoupled=1 gpuPriority=%d | presenterMs wait=%.2f begin=%.2f work=%.2f end=%.2f",
+                sec, winNative, winGen, winRep, totalRate, g_xrDecoupled.gpuPriority,
+                winWaitMs / nT, winBeginMs / nT, winWorkMs / nT, winEndMs / nT);
+            winStartMs = nowMs;
+            winNative = winGen = winRep = winTimingN = 0;
+            winWaitMs = winBeginMs = winWorkMs = winEndMs = 0.0;
+        }
+    }
+    for (int e = 0; e < 2; ++e) {
+        if (scState[e].acquired && g_swapchain[e] != XR_NULL_HANDLE) {
+            if (!scState[e].waited) {
+                XrSwapchainImageWaitInfo wi{ XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO };
+                wi.timeout = 100'000'000;
+                scState[e].waited = (xrWaitSwapchainImage(g_swapchain[e], &wi) == XR_SUCCESS);
+            }
+            if (scState[e].waited) {
+                XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
+                (void)xrReleaseSwapchainImage(g_swapchain[e], &ri);
+            }
+            scState[e] = {};
+        }
+    }
+    g_decoupledRunning.store(false, std::memory_order_release);
+    Log("[XRAuto] Decoupled 90 Hz D3D11 presenter stopped");
+    return 0;
+}
+
+static bool StartDecoupledPresenter() noexcept {
+    if (g_decoupledRunning.load(std::memory_order_acquire) && g_decoupledThread != nullptr) return true;
+    if (!g_xrDecoupled.active || !g_xrReady || !g_xrRunning || !g_swapchain[0] || !g_swapchain[1]) return false;
+    if (!g_xrDecoupled.EnsureRing(g_scW, g_scH)) return false;
+    g_decoupledStop.store(false, std::memory_order_release);
+    g_decoupledRunning.store(true, std::memory_order_release);
+    g_decoupledThread = CreateThread(nullptr, 0, &DecoupledPresenterThreadProc, nullptr, 0, nullptr);
+    if (!g_decoupledThread) {
+        g_decoupledRunning.store(false, std::memory_order_release);
+        return false;
+    }
+    SetThreadPriority(g_decoupledThread, THREAD_PRIORITY_HIGHEST);
+    return true;
+}
+
+static void StopDecoupledPresenter() noexcept {
+    if (!g_decoupledThread) {
+        g_decoupledRunning.store(false, std::memory_order_release);
+        return;
+    }
+    g_decoupledStop.store(true, std::memory_order_release);
+    if (g_xrDecoupled.presenterWake) SetEvent(g_xrDecoupled.presenterWake);
+    WaitForSingleObject(g_decoupledThread, INFINITE);
+    CloseHandle(g_decoupledThread);
+    g_decoupledThread = nullptr;
+    g_decoupledRunning.store(false, std::memory_order_release);
+#ifdef DARKNESS2_TXFG
+    g_txfgRuntime.NoteDiscontinuity();
+#endif
 }
 
 static void BeginTrackedFrame() {
@@ -7017,18 +7913,112 @@ static void BeginTrackedFrame() {
     if (!g_xrRunning) { g_haveViews = false; return; }
     PaceApplicationFrame();
     XrFrameState fs{ XR_TYPE_FRAME_STATE };
-    XrResult r;
+    XrResult r = XR_SUCCESS;
+    bool deferredBegin = false;
+#ifdef DARKNESS2_TXFG
+    const auto txfgLc = d2vr_txfg::LoadLive();
+    const bool wantDecoupled = (g_xrDecoupled.active && g_submitMode == 4 &&
+                                txfgLc.frameGenMode == d2vr_txfg::FgAuto &&
+                                g_xrReady && g_xrRunning && g_swapchain[0] && g_swapchain[1] && g_scW && g_scH);
+    if (wantDecoupled && !g_decoupledRunning.load(std::memory_order_acquire)) {
+        if (g_autoWaitRunning) {
+            g_autoWait.SetGapAllowed(false);
+            g_autoWait.Stop();
+            g_autoWaitRunning = false;
+            g_autoTicketHeld = false;
+        }
+        (void)StartDecoupledPresenter();
+    } else if (!wantDecoupled && g_decoupledRunning.load(std::memory_order_acquire)) {
+        StopDecoupledPresenter();
+    }
+
+    if (g_decoupledRunning.load(std::memory_order_acquire)) {
+        if (!g_xrDecoupled.LatestFrame(fs)) {
+            fs.predictedDisplayPeriod = 11'111'111;
+            fs.shouldRender = XR_TRUE;
+        }
+        deferredBegin = true;
+    } else {
+        const bool wantAutoWait = (!g_xrDecoupled.active && g_submitMode == 4 &&
+                                   txfgLc.frameGenMode == d2vr_txfg::FgAuto &&
+                                   g_xrReady && g_xrRunning && g_xrConvertWin32Time != nullptr);
+        if (g_autoWaitRunning && !wantAutoWait) {
+            g_autoWait.SetGapAllowed(false);
+            g_autoWait.Stop();
+            g_autoWaitRunning = false;
+            g_autoTicketHeld = false;
+        }
+        if (wantAutoWait && !g_autoWaitRunning) {
+            g_autoWaitRunning = g_autoWait.Start(g_xrSession, &xrWaitFrame, g_xrInstance,
+                                                 g_xrConvertWin32Time, &AutoWaitGapCallback);
+            Log("[TXRFG] Auto worker started=%d", int(g_autoWaitRunning));
+        }
+        if (g_autoWaitRunning) {
+            bool primed = g_autoWait.LatestFrame(fs);
+            for (int waitMs = 0; !primed && waitMs < 40; ++waitMs) {
+                Sleep(1);
+                primed = g_autoWait.LatestFrame(fs);
+            }
+            if (primed) {
+                deferredBegin = true;
+            } else {
+#ifdef D2VR_MATCHED_CAPTURE
+                d2vr_cpu_sync::Scope cpuFrameWait(d2vr_cpu_sync::XrFrameWait);
+#endif
+                if (g_autoWait.Take(fs)) {
+                    g_autoTicketHeld = true;
+                } else {
+                    g_autoWait.SetGapAllowed(false);
+                    g_autoWait.Stop();
+                    g_autoWaitRunning = false;
+                    g_haveViews = false;
+                    return;
+                }
+            }
+        } else {
+#ifdef D2VR_MATCHED_CAPTURE
+            d2vr_cpu_sync::Scope cpuFrameWait(d2vr_cpu_sync::XrFrameWait);
+#endif
+            r=xrWaitFrame(g_xrSession, nullptr, &fs);
+        }
+    }
+#else
     {
 #ifdef D2VR_MATCHED_CAPTURE
         d2vr_cpu_sync::Scope cpuFrameWait(d2vr_cpu_sync::XrFrameWait);
 #endif
         r=xrWaitFrame(g_xrSession, nullptr, &fs);
     }
+#endif
     if (XR_FAILED(r)) { g_haveViews = false; return; }
-    r = xrBeginFrame(g_xrSession, nullptr);
-    if (XR_FAILED(r)) { g_haveViews = false; Log("[FrameContext] begin failed %d", (int)r); return; }
+    if (deferredBegin && fs.predictedDisplayTime == 0) {
+        for (int i = 0; i < 40 && !g_xrDecoupled.LatestFrame(fs); ++i) Sleep(1);
+        if (fs.predictedDisplayTime == 0) {
+            if (g_decoupledRunning.load(std::memory_order_acquire)) {
+                g_haveViews = false;
+                return;
+            }
+            deferredBegin = false;
+            r = xrWaitFrame(g_xrSession, nullptr, &fs);
+            if (XR_FAILED(r)) { g_haveViews = false; return; }
+        }
+    }
+    if (!deferredBegin) {
+        r = xrBeginFrame(g_xrSession, nullptr);
+        if (XR_FAILED(r)) {
+#ifdef DARKNESS2_TXFG
+            if (g_autoTicketHeld) {
+                g_autoWait.SetGapAllowed(false);
+                g_autoWait.Complete();
+                g_autoTicketHeld = false;
+            }
+#endif
+            g_haveViews = false; Log("[FrameContext] begin failed %d", (int)r); return;
+        }
+    }
     g_trackedFrame.state = fs;
     g_trackedFrame.open = true;
+    g_trackedFrame.autoDeferredBegin = deferredBegin;
     ++g_trackedFrame.id;
 #ifdef D2VR_MATCHED_CAPTURE
     g_nativeCullingAppliedFrame=0;
@@ -7083,6 +8073,8 @@ static void BeginTrackedFrame() {
             g_perEyeCropX[e]=g_perEyeCropY[e]=1/(1+g_edgeCrop);
 #endif
     }
+    LatchDlssFrameJitter(g_in3DGameplayMode && g_submitMode == 4 && g_stereoMode == 1,
+                         g_eyeCacheW ? g_eyeCacheW : g_scW, g_eyeCacheH ? g_eyeCacheH : g_scH);
     g_frameEyeParamsValid=false;
     for(int e=0;e<2;++e) g_frameEyeParams[e]=BuildEyeParams(e);
     g_frameEyeParamsValid=true;
