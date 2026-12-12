@@ -11,6 +11,9 @@
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
 #include <algorithm>
+#if __has_include(<txfg/stereo_delivery.hpp>)
+#include <txfg/stereo_delivery.hpp>
+#endif
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -124,8 +127,14 @@ public:
             if (!reset && haveNative_ && displayTimeNs > lastNativeTime_) {
                 const std::int64_t gap = displayTimeNs - lastNativeTime_;
                 nativeIntervalNs_ = nativeIntervalNs_ > 0 ? (nativeIntervalNs_ * 3 + gap) / 4 : gap;
+                // Keep gap admission on the filtered cadence. Motion belongs to the actual pair.
+#ifdef TXFG_HAS_FLOW_SPAN
+                flowSpanNs_ = txfg::delivery::FlowSpan(gap, nativeIntervalNs_);
+#else
+                flowSpanNs_ = nativeIntervalNs_;
+#endif
             } else {
-                nativeIntervalNs_ = 0;
+                nativeIntervalNs_ = flowSpanNs_ = 0;
             }
             haveNative_ = true;
             lastWasReset_ = reset;
@@ -180,7 +189,7 @@ public:
             return false;
         }
 
-        const float frac = std::clamp(static_cast<float>(elapsed) / static_cast<float>(nativeIntervalNs_), 0.20f, 0.50f);
+        const float frac = std::clamp(static_cast<float>(elapsed) / static_cast<float>(flowSpanNs_), 0.20f, 0.50f);
         const float t = 1.0f + frac;
 
         for (int e = 0; e < 2; ++e) {
@@ -261,7 +270,7 @@ public:
             haveNative_ = false;
             haveLastNativeLayer_ = false;
             lastWasReset_ = true;
-            nativeIntervalNs_ = 0;
+            nativeIntervalNs_ = flowSpanNs_ = 0;
             synthSinceNative_ = 0;
             bridge_.ResetHistory();
         }
@@ -484,7 +493,7 @@ private:
         haveNative_ = false;
         haveLastNativeLayer_ = false;
         lastWasReset_ = true;
-        nativeIntervalNs_ = 0;
+        nativeIntervalNs_ = flowSpanNs_ = 0;
         synthSinceNative_ = 0;
         initialized.store(false, std::memory_order_relaxed);
         active.store(false, std::memory_order_relaxed);
@@ -525,7 +534,7 @@ private:
     bool haveNative_{};
     bool lastWasReset_{true};
     std::int64_t lastNativeTime_{};
-    std::int64_t nativeIntervalNs_{};
+    std::int64_t nativeIntervalNs_{}, flowSpanNs_{};
     float lastNativePos_[3]{};
     float lastNativeOri_[4]{};
     unsigned synthSinceNative_{};

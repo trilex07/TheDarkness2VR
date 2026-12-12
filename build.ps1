@@ -36,7 +36,16 @@ try {
     $observerSources = if ($DiagnosticCapture) {
         'third_party\minhook\src\buffer.c third_party\minhook\src\hook.c third_party\minhook\src\trampoline.c third_party\minhook\src\hde\hde32.c '
     } else { '' }
-    $txfgRoot = if ($env:TXFG_WIN32_DIR) { $env:TXFG_WIN32_DIR } else { 'D:\projekty\txfg-x86-d5f6df8' }
+    $pinned = Join-Path $here 'third_party\txrfg'
+    $txfgRoot = if ($env:TXFG_WIN32_DIR) { $env:TXFG_WIN32_DIR }
+                elseif (Test-Path "$pinned\include\txfg\txfg.h") { $pinned }
+                else { 'D:\projekty\txfg-x86-d5f6df8' }
+    if ($txfgRoot -eq $pinned) {
+        & cmake -S $pinned -B "$pinned\build-win32-md" -A Win32 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL -DTXFG_BUILD_TESTS=OFF -DTXFG_WITH_FFX=OFF
+        if ($LASTEXITCODE) { throw 'TXRFG Win32 configuration failed' }
+        & cmake --build "$pinned\build-win32-md" --config Release --target txfg --parallel 3
+        if ($LASTEXITCODE) { throw 'TXRFG Win32 build failed' }
+    }
     $txfgLib = Join-Path $txfgRoot 'build-win32-md\Release\txfg.lib'
     $txfgFlags = ''
     $txfgLink = ''
