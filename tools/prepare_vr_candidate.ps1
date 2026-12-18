@@ -1,5 +1,5 @@
 ﻿param([switch]$Install,
-    [ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$CandidateName='rc15-safe-startup-20261021')
+    [ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$CandidateName='rc17-hmd-half-panel-20261021')
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $game='C:\Program Files (x86)\Steam\steamapps\common\Darkness II'
@@ -13,6 +13,8 @@ $config=[IO.File]::ReadAllText((Join-Path $game 'Darkness2VR.ini'))
 $config=[regex]::Replace($config,'(?m)^DumpFrames=.*$','DumpFrames=0')
 $config=[regex]::Replace($config,'(?m)^HeadGeometry=.*\r?\n?','')
 $config=[regex]::Replace($config,'(?m)^EdgeCrop=.*\r?\n?','')
+$config=[regex]::Replace($config,'(?m)^HideGameWindow=.*\r?\n?','')
+$config=[regex]::Replace($config,'(?m)^SuppressDesktopPresent=.*\r?\n?','')
 $config=$config.Replace('[Render]',"[Render]`r`nHeadGeometry=0`r`nEdgeCrop=0")
 $config=[regex]::Replace($config,'(?m)^GestureGamepadBridge=.*\r?\n?','')
 $config=[regex]::Replace($config,'(?m)^TentacleGestureBridge=.*\r?\n?','')

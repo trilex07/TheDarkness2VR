@@ -1,36 +1,36 @@
 #!/usr/bin/env python3
 """
-Real-ESRGAN x4 upscaling for Darkness2VR extracted textures.
-Runs locally with PyTorch + RTX GPU (no basicsr dependency).
+Comic-Book Hybrid AI Texture Upscaler for The Darkness II (Darkness2VR).
+
+Combines:
+  1. RealESRGAN_x4plus_anime_6B (6-block RRDB trained on line-art/illustrations)
+     to preserve crisp black Top Cow comic ink outlines & cross-hatching.
+  2. RealESRGAN_x4plus (23-block RRDB) to restore gritty dark-fantasy surface
+     micro-texture (metal scratches, wood grain, demon scales).
+  3. Difference-of-Gaussians (DoG) Comic Ink & Cross-Hatching Pass to deepen
+     hand-drawn black ink strokes and sharpen surface micro-contrast without
+     creating white ringing halos.
+
+Note on tensor range:
+  BasicSR RRDBNet expects RGB tensors in [0.0, 1.0] (NOT [-1.0, 1.0]).
 
 Usage:
-    python tools/upscale_textures.py --source extracted_textures/source --dest extracted_textures --scales 2 4 8
-
-Output structure (mirrors prepare_hires_textures.ps1):
-    extracted_textures/
-        2k/source/{weapons,tentacles,enemies}/   <- original resolution copy
-        2k/{weapons,tentacles,enemies}/          <- 2048px max side
-        4k/{weapons,tentacles,enemies}/          <- 4096px max side
-        8k/{weapons,tentacles,enemies}/          <- 8192px max side
+    python tools/upscale_textures.py --source extracted_textures/converted --dest extracted_textures --scales 2
 """
 
 import os
-import sys
 import argparse
-import threading
+import urllib.request
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from PIL import Image
+from PIL import Image, ImageFilter, ImageEnhance
 import numpy as np
 
 
-# ---------------------------------------------------------------------------
-# Real-ESRGAN RRDB architecture (x4plus), pure PyTorch
-# ---------------------------------------------------------------------------
 class DenseBlock(nn.Module):
     def __init__(self, nf=64, gc=32):
         super().__init__()
@@ -70,7 +70,6 @@ class RealESRGAN(nn.Module):
         self.conv_first = nn.Conv2d(n_in, nf, 3, 1, 1, bias=True)
         self.body = nn.Sequential(*[RRDB(nf, gc) for _ in range(nb)])
         self.conv_body = nn.Conv2d(nf, nf, 3, 1, 1, bias=True)
-        # upsample: 4x = two interpolate 2x stages (Real-ESRGAN x4plus style)
         self.conv_up1 = nn.Conv2d(nf, nf, 3, 1, 1, bias=True)
         self.conv_up2 = nn.Conv2d(nf, nf, 3, 1, 1, bias=True)
         self.lrelu = nn.LeakyReLU(negative_slope=0.2, inplace=True)
@@ -87,13 +86,33 @@ class RealESRGAN(nn.Module):
         return out
 
 
-# ---------------------------------------------------------------------------
-# Model loading
-# ---------------------------------------------------------------------------
-def load_model(model_path, device):
-    model = RealESRGAN(scale=4).to(device)
+MODEL_URLS = {
+    'RealESRGAN_x4plus.pth': (
+        'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth',
+        23,
+    ),
+    'RealESRGAN_x4plus_anime_6B.pth': (
+        'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth',
+        6,
+    ),
+}
+
+
+def ensure_checkpoint(model_dir, filename):
+    os.makedirs(model_dir, exist_ok=True)
+    path = os.path.join(model_dir, filename)
+    if not os.path.exists(path):
+        url, _ = MODEL_URLS[filename]
+        print(f'Downloading {filename} ...')
+        urllib.request.urlretrieve(url, path)
+    return path
+
+
+def load_model(model_path, device, nb=None):
+    if nb is None:
+        nb = 6 if 'anime_6B' in os.path.basename(model_path) else 23
+    model = RealESRGAN(scale=4, nb=nb).to(device)
     state = torch.load(model_path, map_location=device, weights_only=False)
-    # Real-ESRGAN checkpoints may be under 'params', 'params_ema', or plain state_dict
     if isinstance(state, dict):
         for key in ('params_ema', 'params', 'state_dict'):
             if key in state:
@@ -104,19 +123,12 @@ def load_model(model_path, device):
     return model
 
 
-# ---------------------------------------------------------------------------
-# Tiled inference (avoids OOM on large images)
-# ---------------------------------------------------------------------------
 def upscale_tensor(model, img_tensor, device, tile=512, tile_pad=32, scale=4):
-    """
-    img_tensor: (1, 3, H, W) in [-1, 1]
-    Returns upscaled (1, 3, H*scale, W*scale) in [-1, 1]
-    """
+    """Tiled inference in [0.0, 1.0] RGB space."""
     _, _, h, w = img_tensor.shape
     out_h, out_w = h * scale, w * scale
     output = torch.zeros((1, 3, out_h, out_w), device=device)
 
-    # tile grid
     step = tile - tile_pad * 2
     for y in range(0, h, step):
         for x in range(0, w, step):
@@ -129,97 +141,144 @@ def upscale_tensor(model, img_tensor, device, tile=512, tile_pad=32, scale=4):
             with torch.no_grad():
                 tile_out = model(tile_in)
 
-            # map back into output
-            oy1 = (y1 - y) * scale if y > 0 else 0
-            ox1 = (x1 - x) * scale if x > 0 else 0
-            oy2 = oy1 + (y2 - y1) * scale
-            ox2 = ox1 + (x2 - x1) * scale
+            sy1 = (y - y1) * scale
+            sx1 = (x - x1) * scale
+            valid_h = min(step, h - y) * scale
+            valid_w = min(step, w - x) * scale
 
-            # skip padded border except at image edges
-            sy1 = 0 if y == 0 else tile_pad * scale
-            sx1 = 0 if x == 0 else tile_pad * scale
-            sy2 = tile_out.shape[2] if y2 == h else tile_out.shape[2] - tile_pad * scale
-            sx2 = tile_out.shape[3] if x2 == w else tile_out.shape[3] - tile_pad * scale
-
-            output[:, :, oy1 + sy1:oy1 + sy2, ox1 + sx1:ox1 + sx2] = \
-                tile_out[:, :, sy1:sy2, sx1:sx2]
+            output[:, :, y * scale:y * scale + valid_h, x * scale:x * scale + valid_w] = \
+                tile_out[:, :, sy1:sy1 + valid_h, sx1:sx1 + valid_w]
 
     return output
 
 
 def pil_to_tensor(img):
-    # PIL RGB -> torch (1,3,H,W) in [-1,1]
+    """PIL RGB -> torch (1, 3, H, W) in [0.0, 1.0] (BasicSR RRDBNet standard)."""
     arr = np.array(img.convert('RGB'), dtype=np.float32) / 255.0
-    arr = (arr - 0.5) / 0.5  # [-1, 1]
-    t = torch.from_numpy(arr).permute(2, 0, 1).unsqueeze(0)
-    return t
+    return torch.from_numpy(arr).permute(2, 0, 1).unsqueeze(0)
 
 
 def tensor_to_pil(t):
     t = t.squeeze(0).permute(1, 2, 0).cpu().numpy()
-    t = (t * 0.5 + 0.5) * 255.0
-    t = np.clip(t, 0, 255).astype(np.uint8)
+    t = np.clip(t * 255.0, 0, 255).astype(np.uint8)
     return Image.fromarray(t, 'RGB')
 
 
-# ---------------------------------------------------------------------------
-# Main upscale routine
-# ---------------------------------------------------------------------------
+def comic_ink_enhance(pil_img, ink_fine=0.75, ink_bold=0.65, cel_poster=True, sat_boost=1.22, contrast_boost=1.14):
+    """
+    Strong Top Cow / Marc Silvestri Comic Book Stylizer:
+      1. Multi-scale Difference-of-Gaussians (DoG) for:
+         - Fine cross-hatching & pen strokes (sigma 0.6 vs 1.5)
+         - Bold black comic contour ink lines (sigma 1.5 vs 3.6)
+      2. Directional Sobel luminance gradient edge detection gated by dark creases
+         to thicken comic outlines without introducing white ringing halos
+      3. Subtle 12-band cel-shading quantization in smooth midtones + vibrance/contrast
+         boost so painted areas pop like a printed comic page while deep shadows stay pitch black.
+    """
+    img_c = ImageEnhance.Color(pil_img).enhance(sat_boost)
+    img_c = ImageEnhance.Contrast(img_c).enhance(contrast_boost)
+    arr = np.array(img_c, dtype=np.float32) / 255.0
+
+    lum = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
+    pil_lum = Image.fromarray((np.clip(lum, 0, 1) * 255).astype(np.uint8), 'L')
+    g06 = np.array(pil_lum.filter(ImageFilter.GaussianBlur(radius=0.6)), dtype=np.float32) / 255.0
+    g15 = np.array(pil_lum.filter(ImageFilter.GaussianBlur(radius=1.5)), dtype=np.float32) / 255.0
+    g36 = np.array(pil_lum.filter(ImageFilter.GaussianBlur(radius=3.6)), dtype=np.float32) / 255.0
+
+    dog_fine = np.clip((g15 - g06) * 7.5, 0.0, 1.0)
+    dog_bold = np.clip((g36 - g15) * 6.0, 0.0, 1.0)
+
+    gy, gx = np.gradient(g06)
+    grad_mag = np.sqrt(gx * gx + gy * gy)
+    dark_gate = np.clip(1.0 - g15 * 1.4, 0.15, 1.0)
+    edge_ink = np.clip(grad_mag * 5.5 * dark_gate, 0.0, 1.0)
+
+    total_ink = np.clip(ink_fine * dog_fine + ink_bold * dog_bold + 0.45 * edge_ink, 0.0, 0.92)[:, :, None]
+
+    detail = arr - np.stack([g15] * 3, axis=2)
+    detail_clamped = np.clip(detail, -0.25, 0.10)
+
+    out = arr + 0.65 * detail_clamped
+    if cel_poster:
+        levels = 12.0
+        quant = np.round(out * levels) / levels
+        flat_mask = (1.0 - total_ink) * 0.25
+        out = out * (1.0 - flat_mask) + quant * flat_mask
+
+    out = out * (1.0 - total_ink)
+    return Image.fromarray((np.clip(out, 0.0, 1.0) * 255.0).astype(np.uint8), 'RGB')
+
+
 def process_one(args):
-    src_path, dest_dir, model, device, scale, target_max = args
+    src_path, dest_dir, model_anime, model_x4, device, target_max, comic_pass = args
     try:
         img = Image.open(src_path).convert('RGB')
     except Exception as e:
         return (src_path, False, f'cannot open: {e}')
 
     w, h = img.size
-    # For 2k/4k/8k we compute target size from max side
     ratio = target_max / max(w, h)
     new_w = max(1, round(w * ratio))
     new_h = max(1, round(h * ratio))
 
-    # Always upscale with AI model first (4x), then resize to target max side.
-    # This ensures even tiny source textures (e.g. 64x64) get AI-enhanced detail
-    # before being resized to the final 2K/4K/8K target.
-    t = pil_to_tensor(img).to(device)
+    # For textures already at 2048px, feed a 1024px version through 4x AI to clean DXT block
+    # artifacts and blend 75% AI + 25% native 2K before running the Heavy Comic Ink stylizer.
+    ai_in = img if max(w, h) <= 1024 else img.resize((w // 2, h // 2), Image.LANCZOS)
+    t = pil_to_tensor(ai_in).to(device)
     with torch.no_grad():
-        up = upscale_tensor(model, t, device)
-    up_img = tensor_to_pil(up)  # w*4 x h*4
-    if max(up_img.size) != max(new_w, new_h):
+        if model_anime is not None and model_x4 is not None:
+            up_a = upscale_tensor(model_anime, t, device)
+            up_x = upscale_tensor(model_x4, t, device)
+            up = 0.75 * up_a + 0.25 * up_x
+        elif model_anime is not None:
+            up = upscale_tensor(model_anime, t, device)
+        else:
+            up = upscale_tensor(model_x4, t, device)
+
+    up_img = tensor_to_pil(up)
+    if up_img.size != (new_w, new_h):
         up_img = up_img.resize((new_w, new_h), Image.LANCZOS)
-    out_img = up_img
+    if max(w, h) > 1024:
+        orig_resized = img if img.size == (new_w, new_h) else img.resize((new_w, new_h), Image.LANCZOS)
+        up_img = Image.blend(orig_resized, up_img, 0.75)
+
+    if comic_pass:
+        up_img = comic_ink_enhance(up_img)
 
     dest_path = os.path.join(dest_dir, os.path.basename(src_path))
-    out_img.save(dest_path, 'PNG', compress_level=6)
-    return (src_path, True, f'{w}x{h} -> {out_img.size[0]}x{out_img.size[1]}')
+    up_img.save(dest_path, 'PNG', compress_level=6)
+    return (src_path, True, f'{w}x{h} -> {up_img.size[0]}x{up_img.size[1]}')
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--source', required=True, help='source folder with category subdirs')
-    ap.add_argument('--dest', required=True, help='destination root (will create 2k/4k/8k)')
-    ap.add_argument('--scales', nargs='+', type=int, default=[2, 4, 8],
-                    help='target max side in K: 2=2048, 4=4096, 8=8192')
-    ap.add_argument('--model', default=r'C:\Users\Trilex\AppData\Local\Temp\opencode\esrgan_models\RealESRGAN_x4plus.pth')
+    ap.add_argument('--source', required=True, help='source folder with converted PNG category subdirs')
+    ap.add_argument('--dest', required=True, help='destination root')
+    ap.add_argument('--scales', nargs='+', type=int, default=[2],
+                    help='target max side in K: 2=2048 (recommended for D3D9 VR), 4=4096')
+    ap.add_argument('--mode', choices=['comic-hybrid', 'anime-6b', 'x4plus'], default='comic-hybrid',
+                    help='AI model mode (default: comic-hybrid = 60%% anime_6B + 40%% x4plus + DoG ink pass)')
+    ap.add_argument('--model-dir', default=r'C:\Users\Trilex\AppData\Local\Temp\opencode\esrgan_models')
+    ap.add_argument('--no-comic-pass', action='store_true', help='disable DoG comic ink & cross-hatching pass')
     ap.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu')
-    ap.add_argument('--workers', type=int, default=2, help='parallel image workers')
+    ap.add_argument('--workers', type=int, default=2)
     args = ap.parse_args()
 
     device = torch.device(args.device)
-    print(f'Device: {device}')
-    if device.type == 'cuda':
-        print(f'GPU: {torch.cuda.get_device_name(0)}')
-        print(f'VRAM: {torch.cuda.get_device_properties(0).total_memory / 1e9:.1f} GB')
+    print(f'Device: {device} | Mode: {args.mode}')
 
-    model = load_model(args.model, device)
-    print('Model loaded.')
+    model_anime = None
+    model_x4 = None
+    if args.mode in ('comic-hybrid', 'anime-6b'):
+        p_a = ensure_checkpoint(args.model_dir, 'RealESRGAN_x4plus_anime_6B.pth')
+        model_anime = load_model(p_a, device, nb=6)
+    if args.mode in ('comic-hybrid', 'x4plus'):
+        p_x = ensure_checkpoint(args.model_dir, 'RealESRGAN_x4plus.pth')
+        model_x4 = load_model(p_x, device, nb=23)
 
     source = Path(args.source)
     dest = Path(args.dest)
-
-    # discover categories
-    cats = [d.name for d in source.iterdir() if d.is_dir()]
-    print(f'Categories: {cats}')
+    cats = [d.name for d in sorted(source.iterdir()) if d.is_dir()]
 
     total_done = 0
     for k in args.scales:
@@ -227,20 +286,21 @@ def main():
         print(f'\n=== Upscaling to {k}K (max side {target_max}px) ===')
         for cat in cats:
             cat_src = source / cat
-            if not cat_src.is_dir():
-                continue
-            files = [f for f in cat_src.iterdir() if f.suffix.lower() == '.png']
+            files = [
+                f for f in sorted(cat_src.iterdir())
+                if f.suffix.lower() == '.png' and f.stem.lower().endswith('_d')
+            ]
             if not files:
                 continue
-
             cat_dest = dest / f'{k}k' / cat
             cat_dest.mkdir(parents=True, exist_ok=True)
-
-            tasks = [(str(f), str(cat_dest), model, device, 4, target_max) for f in files]
+            tasks = [
+                (str(f), str(cat_dest), model_anime, model_x4, device, target_max, not args.no_comic_pass)
+                for f in files
+            ]
             ok = fail = 0
             with ThreadPoolExecutor(max_workers=args.workers) as ex:
-                futs = [ex.submit(process_one, t) for t in tasks]
-                for fut in as_completed(futs):
+                for fut in as_completed([ex.submit(process_one, t) for t in tasks]):
                     src, success, msg = fut.result()
                     if success:
                         ok += 1
@@ -250,8 +310,7 @@ def main():
             total_done += ok
             print(f'  {cat}: {ok} done, {fail} failed -> {cat_dest}')
 
-    print(f'\nTotal upscaled: {total_done} images')
-    print(f'Output root: {dest}')
+    print(f'\nTotal upscaled: {total_done} diffuse textures')
 
 
 if __name__ == '__main__':
