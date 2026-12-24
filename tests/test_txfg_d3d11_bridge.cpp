@@ -172,6 +172,7 @@ int main() {
             bool currentlyAcquired[2]{};
             bool failNextWaitTimeoutEye0{false};
             bool illegalRelease{false};
+            bool failNextCreate{false};
             bool lockHeldInXr{false};
 
             void CheckNoD3DLock() noexcept { if (mt && mt->lockDepth != 0) lockHeldInXr = true; }
@@ -179,6 +180,7 @@ int main() {
 
             XrResult xrCreateSwapchain(XrSession, const XrSwapchainCreateInfo* ci, XrSwapchain* out) noexcept {
                 CheckNoD3DLock();
+                if (failNextCreate) { failNextCreate = false; return XR_ERROR_RUNTIME_FAILURE; }
                 const int e = createdCount++;
                 if (e < 0 || e >= 2) return XR_ERROR_LIMIT_REACHED;
                 chainTex[e].clear();
@@ -198,7 +200,7 @@ int main() {
             XrResult xrDestroySwapchain(XrSwapchain sc) noexcept {
                 CheckNoD3DLock();
                 const int e = EyeFor(sc);
-                if (e >= 0) { chainTex[e].clear(); currentlyAcquired[e] = false; }
+                if (e >= 0) { chainTex[e].clear(); currentlyAcquired[e] = false; --createdCount; }
                 return XR_SUCCESS;
             }
             XrResult xrEnumerateSwapchainImages(XrSwapchain sc, uint32_t cap, uint32_t* outCount, XrSwapchainImageBaseHeader* imgs) noexcept {
@@ -383,6 +385,42 @@ int main() {
                     double(d2vr_txfg::totalFpsTenths.load()) / 10.0,
                     double(d2vr_txfg::gpuMsHundredths.load()) / 100.0,
                     (unsigned long long)rt.MissedSlots());
+        rt.Close();
+
+        // 4c. The same session reaches READY again after STOPPING, with unchanged swapchains and no new Configure.
+        {
+            int64_t restartNs = 1000LL * kPeriod90;
+            auto resumes = [&]() -> bool {
+                bool substituted = false;
+                for (unsigned slot = 0; slot < 4; ++slot) {
+                    restartNs += kPeriod90;
+                    XrCompositionLayerProjectionView views[2]{};
+                    for (int e = 0; e < 2; ++e) {
+                        views[e].type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
+                        views[e].pose.orientation = {0, 0, 0, 1};
+                        views[e].fov = {-0.785f, 0.785f, 0.785f, -0.785f};
+                        views[e].subImage.swapchain = nativeSwapchains[e];
+                        views[e].subImage.imageRect.extent = {static_cast<int32_t>(eyeW), static_cast<int32_t>(eyeH)};
+                    }
+                    XrCompositionLayerProjection proj{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
+                    proj.viewCount = 2; proj.views = views;
+                    XrFrameEndInfo end{XR_TYPE_FRAME_END_INFO};
+                    end.displayTime = restartNs;
+                    float gpuMs = 0.f;
+                    if (slot % 2 == 0) rt.OnNativeStereoEyes(eyeTex[0].Get(), eyeTex[1].Get(), proj, restartNs);
+                    else substituted = rt.TrySubstituteSynthetic(restartNs, end, gpuMs);
+                }
+                return substituted;
+            };
+            if (!resumes()) { std::puts("FAIL: frame generation must resume after a session restart"); return 1; }
+            rt.Close();
+            mockApi.failNextCreate = true;
+            if (resumes()) { std::puts("FAIL: a failed swapchain creation must not submit synthetic frames"); return 1; }
+            rt.Close();
+            if (!resumes()) { std::puts("FAIL: a session restart must retry a failed initialization"); return 1; }
+            std::puts("Darkness2VR session restart PASS");
+        }
+        rt.Close();
         d2vr_txfg::LiveConfig off{};
         d2vr_txfg::StoreLive(off);
     }
