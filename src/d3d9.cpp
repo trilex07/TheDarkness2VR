@@ -7766,7 +7766,7 @@ static DWORD WINAPI DecoupledPresenterThreadProc(void*) noexcept {
             g_txfgRuntime.AfterEndFrame(endR == XR_SUCCESS, txfgNativeFresh, false, 0.0f,
                                         fs.predictedDisplayTime, static_cast<unsigned>(sl.frameId));
 #endif
-            if (XR_SUCCEEDED(endR) && layerCount > 0) {
+            if (d2vr_xr::KeepsSubmittedLayers(XR_SUCCEEDED(endR), copyOk, layerCount)) {
                 ++winNative;
                 haveLast = true;
                 lastCinema = sl.cinema;
@@ -7781,6 +7781,8 @@ static DWORD WINAPI DecoupledPresenterThreadProc(void*) noexcept {
                 lastCinemaCount = sl.cinema ? sl.cinemaCount : 0;
                 lastExtraQuadCount = extraCount;
                 for (uint32_t i = 0; i < extraCount; ++i) lastExtraQuads[i] = extraQuads[i];
+            } else if (XR_SUCCEEDED(endR) && layerCount > 0) {
+                ++winRep;
             }
             lastNativeSerial = sl.meta.serial;
             lastNativeDisplay = fs.predictedDisplayTime;

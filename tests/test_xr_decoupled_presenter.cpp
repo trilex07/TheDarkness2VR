@@ -52,6 +52,13 @@ int main() {
   const int w = SelectWriteSlot(ring);
   Check(w == 0 || w == 1, "write skips reading slot");
 
+  // Layers kept for gap slots: a swapchain wait timeout submits the fallback and must not replace them.
+  using d2vr_xr::KeepsSubmittedLayers;
+  Check(KeepsSubmittedLayers(true, true, 1), "keeps a completed native frame");
+  Check(!KeepsSubmittedLayers(true, false, 1), "fallback leaves the last native layers");
+  Check(!KeepsSubmittedLayers(false, true, 1), "rejected xrEndFrame leaves the last native layers");
+  Check(!KeepsSubmittedLayers(true, true, 0), "empty submission leaves the last native layers");
+
   // Host latest-frame storage helper test (without D3D11 device).
   d2vr_xr::DecoupledDevice dev;
   XrFrameState fs{XR_TYPE_FRAME_STATE};

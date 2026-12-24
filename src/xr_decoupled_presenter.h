@@ -77,6 +77,12 @@ inline void ScanReadySlots(std::array<SlotMetaState, N>& ring, std::uint64_t com
   }
 }
 
+// The layers kept for gap slots may only come from a frame whose eye images reached the swapchains.
+// A fallback submission repeats the previous layers and must leave them untouched.
+constexpr bool KeepsSubmittedLayers(bool endOk, bool copyOk, std::uint32_t layerCount) noexcept {
+  return endOk && copyOk && layerCount > 0;
+}
+
 struct DecoupledSlot {
   ComPtr<ID3D11Texture2D> gameTex[2];
   ComPtr<ID3D11Texture2D> xrTex[2];
