@@ -3,7 +3,7 @@
 **Date**: 2026-12-24
 **Task ID**: decoupled-last-layers-20261224
 **Role**: SIDE
-**Branch**: fix/decoupled-last-layers
+**Branch**: audit/open-fixes-20261224
 **Baseline**: codex/steam-fg-dlaa-1212 at 3ad05db
 **Integration commit**: pending
 

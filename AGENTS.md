@@ -1,5 +1,11 @@
 # Darkness2VR Agent Guide (Root)
 
+## Open audit fixes: check before you edit or merge
+
+[docs/AUDIT-FIXES-20261224.md](docs/AUDIT-FIXES-20261224.md) lists audit fixes and open problems with their exact places in the code.
+Before you edit a listed file, merge a branch or prepare a release: read its row, carry the READY fixes along,
+and update the row in the same commit. Applies to every branch of this repository.
+
 **Mandatory entry point:** every agent session must read this file before project work. Explicit user/session instructions take precedence. Keep context minimal - read only what you need.
 
 ## Quick Start (Resume a Task)
