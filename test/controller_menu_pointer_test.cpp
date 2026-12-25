@@ -12,8 +12,8 @@ static unsigned checks;
 #define CHECK(x) do{++checks;if(!(x)){std::printf("FAIL %d %s\n",__LINE__,#x);std::exit(1);}}while(0)
 static bool ready=false,nativeMenu=true,g_in3DGameplayMode=false,g_inputContext=false;
 static LONG g_nativeRegionManager=0;
-namespace d2vr_action_movies {enum Bits:unsigned {Pause=1};}
-static unsigned NativeVrMenuFlags(){return 0;}
+namespace d2vr_action_movies {enum Bits:unsigned {Pause=1,Title=2};}
+static unsigned menuFlags=0;static unsigned NativeVrMenuFlags(){return menuFlags;}
 static unsigned NativeActionMovies(){return 0;}
 static bool ControllerMenuConfirmReady(){return ready;}
 static bool MenuConfirmActive(){return nativeMenu;}
@@ -70,6 +70,11 @@ int main(){
     ready=true;gp=Confirm(255);CHECK(clickHeld&&clickPresses==2);
     g_nativeRegionManager=5;gp=Confirm(255);CHECK(!clickHeld);CHECK(!(gp.wButtons&XINPUT_GAMEPAD_A)); // menu gone
     Confirm(0);route=Target::Pad;gp=Confirm(255);CHECK(gp.wButtons&XINPUT_GAMEPAD_A);Confirm(0); // pad navigation
+    // "Press Enter": pad A on any pull, wherever the laser points, one hold.
+    menuFlags=d2vr_action_movies::Title;ready=false;route=Target::Click;gp=Confirm(255);
+    CHECK(gp.wButtons==XINPUT_GAMEPAD_A);CHECK(!gp.bRightTrigger);CHECK(!clickHeld&&clickPresses==2);
+    menuFlags=0;ready=true;gp=Confirm(255);CHECK(gp.wButtons==XINPUT_GAMEPAD_A);CHECK(clickPresses==2); // main menu opened
+    gp=Confirm(0);CHECK(!gp.wButtons);ready=false;gp=Confirm(255);CHECK(!gp.wButtons);Confirm(0);ready=true;
     // Question window: the answer is the hint under the laser, fixed for the pull.
     route=Target::Decline;gp=Confirm(255);CHECK(gp.wButtons==XINPUT_GAMEPAD_B);CHECK(!gp.bRightTrigger);
     route=Target::Accept;gp=Confirm(255);CHECK(gp.wButtons==XINPUT_GAMEPAD_B);Confirm(0);

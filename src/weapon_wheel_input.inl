@@ -608,12 +608,14 @@ static void ApplyMenuTriggerConfirm(XINPUT_GAMEPAD& gp) {
     if(menu && down) {
         // Once accepted, retain one native hold until trigger release.
         // Moving the ray away/back while held cannot create another edge.
-        if(confirmed || ControllerMenuConfirmReady()) {
+        // "Press Enter" has no item to point at: any pull continues there.
+        const bool title=(NativeVrMenuFlags()&d2vr_action_movies::Title)!=0;
+        if(confirmed || title || ControllerMenuConfirmReady()) {
             // Pad A confirms the item that holds the gamepad focus. In a native
             // question that is OK even while the laser is on Cancel.
             const bool begin=!confirmed;
             if(begin) {
-                target=MenuLaserTarget();
+                target=title?Target::Pad:MenuLaserTarget();
                 if(target==Target::Accept || target==Target::Decline || target==Target::Nothing)
                     Log("[MenuLaserClick] question answer=%s",target==Target::Accept?"OK":target==Target::Decline?"Cancel":"none");
             }
