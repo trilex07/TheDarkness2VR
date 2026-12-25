@@ -14,7 +14,8 @@ A player can hold the main gun in the left hand and, separately, swap the sticks
 from the mod's own VR settings panel. With both options off nothing changes.
 
 ## Status
-Ready for Review. Host-tested only: no simulator, game or headset run.
+Ready for Review. Host-tested and tried in the real game with the OpenXR simulator
+(both eyes inspected, see Evidence). No headset run. No code change was needed.
 
 ## Settings
 | Panel row (Controls page) | INI | Default | Applies |
@@ -70,7 +71,8 @@ Kept on purpose:
 No proven route exists to mirror the arm or gun meshes (bind matrices, winding),
 so none was added. With LeftHanded=1 the native right arm, with its right-hand
 mesh, follows the left controller and holds the gun there; the left arm follows
-the right controller. Arms may cross in front of the body. Bolt, ejection and
+the right controller. In the simulator the arms did not cross and no mesh was inside
+out; the thumb is on the outer side and the forearm ends in a stump. Bolt, ejection and
 reload animation are stock. The two Darkness arms keep their stock screen sides:
 the left arm grabs although the right controller commands it.
 
@@ -104,30 +106,38 @@ MSVC x86, host tests only:
   stubs), protected left throw and controller menu pointer (missing stubs). Only
   fixtures were changed to repair them.
 - `build.ps1` and `build.ps1 -DiagnosticCapture` both build.
-Not proven: anything visible, native reaction in the running game, FPS.
+
+Simulator, 2026-12-25, real game, DLL built with -DiagnosticCapture, three sessions:
+- Off: start, menu, world in both eyes; right controller holds the main gun, left the
+  second gun, each moves alone; the right trigger fires no main shot (see below).
+- Live switch in the panel: `LeftHanded=1 ... saved=1`, `[Handedness] active: weapon
+  hand=left controller, movement=left stick`; ray, guns and hints change at once and
+  back. A start with LeftHanded=1 in the INI gives the same state.
+- On: main gun, laser and shot on the left controller. Left trigger fires shotgun and
+  rifle (`[ProtectedWeaponShot] stage=32 applied=1`), hits are at the left laser.
+  Right trigger fires the second gun (stage=33). Two-handed aim with the right grip,
+  reload on right X, wheel on the right stick with the right hand, picking up a gun
+  with the right grip, slash with the left grip and a swing.
+- Swap sticks works live.
+- The save's main pistol fired in neither mode, most likely for lack of ammunition.
+Seen in both modes, not changed here:
+- In native dialogs the trigger is pad A, so it confirms even when the ray points at
+  Cancel; only B cancels. The New Game warning about deleting the campaign can be
+  accepted this way.
+- While the settings panel is open the guns return to the native pose; the laser
+  starts slightly beside the muzzle.
+Not covered: headset, heart pull and executions, temple and hip gestures, ammo
+counter, haptics, FPS.
 
 ## Next Steps
-1. Simulator trial (isolated lab, game closed, lab lease held):
-   1. `tools/simulator-lab.ps1 -Action Install` with this DLL and the hash of the
-      installed one in `-ExpectedInstalledDll`; start a checkpoint with a gun.
-   2. `tools/simulator_control.py initialize`, then open VR settings, Controls,
-      and click "Left-handed mode" with `click --hand right --button trigger`.
-   3. Log must show `[VRSettings] LeftHanded=1 SwapSticks=0 saved=1`, then
-      `[Handedness] active: weapon hand=left controller, movement=left stick`.
-   4. The panel laser must now come from the left controller. Close the panel.
-   5. `click --hand left --button trigger` must fire the main gun;
-      `--hand right --button grip` must send the grab, `--hand left` the slash.
-   6. Move only the left pose: gun, laser and hand must follow. Capture both eyes.
-   7. Repeat with "Swap sticks": right stick walks, left stick turns.
-   8. Turn both off: the log shows `weapon hand=right`, controls as before. Restore.
-2. Headset check: gun and ray agree in the left hand (pistol, dual, two-handed,
+1. Headset check: gun and ray agree in the left hand (pistol, dual, two-handed,
    shotgun); support grip with the right hand; crossed arms are not disturbing;
    ammo counter side; haptics and PS VR2 trigger effect on the firing hand; grab,
    throw, slash, heart pull; temple and hip gestures; executions; both menus;
    switching while walking with a held stick; restart keeps the choice.
 
 ## Blockers
-None for the code. Visual quality of the crossed arms needs a headset.
+None for the code. Visual quality of the unmirrored hands needs a headset.
 
 ## Notes
 `ComboR1*` INI names are historical; the chord follows the weapon-hand grip.
