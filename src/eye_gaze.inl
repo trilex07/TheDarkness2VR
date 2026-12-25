@@ -144,8 +144,11 @@ static bool TentacleGazeWorldRay(XrVector3f& origin,XrVector3f& direction) {
     const XrViewStateFlags tracked=XR_VIEW_STATE_POSITION_TRACKED_BIT|XR_VIEW_STATE_ORIENTATION_TRACKED_BIT;
     if(!g_eyeTrackingEnabled || !g_haveViews || !g_in3DGameplayMode ||
        !g_headGeometryReferenceValid || (g_trackedFrame.flags&tracked)!=tracked ||
-       CinemaSceneThisFrame() || !NativeJackieInputAllowed() || NativeActionMovies() ||
-       g_protectedRightTentacle.paused) {
+       CinemaSceneThisFrame() || !NativeJackieInputAllowed() || NativeActionMovies()
+#ifdef D2VR_MATCHED_CAPTURE
+       || g_protectedRightTentacle.paused // protected gesture state exists in this build only
+#endif
+       ) {
         g_tentacleGaze.Reset();ReleaseSRWLockExclusive(&g_tentacleGazeLock);return false;
     }
     XrVector3f raw{};uint64_t sampleMs=0;
@@ -246,6 +249,7 @@ static bool MenuConfirmActive() {
 }
 // Per-draw render callers only (via NativeMenuPresentationActive). One native
 // pause-graph observation per frame (or per 50 ms if frame ids stall).
+extern volatile LONG g_frameId,g_backupFrameCounter; // defined later in d3d9.cpp
 static bool MenuConfirmActiveThisFrame() {
     const uint64_t key=(uint64_t(uint32_t(g_nativeRegionManager))<<1)|unsigned(g_in3DGameplayMode);
     const uint64_t frame=(uint64_t(uint32_t(g_frameId))<<32)|uint32_t(g_backupFrameCounter);
