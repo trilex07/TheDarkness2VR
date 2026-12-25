@@ -51,6 +51,63 @@ inline bool Map(const Image& image,const Movie& movie,double u,double v,Point& o
     Point raw;if(!MapRaw(image,movie,u,v,raw))return false;
     output=Convert(raw,movie);return true;
 }
+// What a menu pull does at the ray. Click: mouse click. Accept/Decline: the A or
+// B hint of the game's question window. Nothing: a question, but beside both.
+enum class Target {Pad,Click,Accept,Decline,Nothing};
+// Measured in Confirm.swf (1120x584): OK starts at x=331, Cancel ends at x=790,
+// both at y=379, for one to three text lines and for a notice with OK only.
+inline Target QuestionTarget(Point p,int width,int height) {
+    if(width<=0 || height<=0)return Target::Nothing;
+    const double u=double(p.x)/width,v=double(p.y)/height;
+    if(!(v>=.60 && v<=.70))return Target::Nothing;
+    if(u>=.275 && u<=.45)return Target::Accept;
+    if(u>=.55 && u<=.73)return Target::Decline;
+    return Target::Nothing;
+}
+// Trigger -> left mouse button of the movie under the ray. The game reads the
+// movie's button mask right after our cursor getter, so the click lands on the
+// item the laser shows and not on the item the gamepad focus holds.
+// Request side: input thread. Button side: native window thread, once per movie
+// update. A press goes only to the movie that was admitted when it began.
+struct ClickRequest {uint32_t press=0;bool held=false;};
+class MovieClick {
+    uintptr_t movie_=0;
+    uint32_t seen_=0;
+    bool down_=false;
+public:
+    // pointing: this movie owns the ray now. Returns the wanted button bit.
+    bool Update(uintptr_t movie,const ClickRequest& request,bool pointing) {
+        const bool fresh=request.press!=seen_;
+        if(down_ && movie==movie_) {
+            // A press seen by the movie is released on a later update, so a tap
+            // shorter than one movie update still gives press and release.
+            if(!request.held || fresh || !pointing)down_=false;
+            return down_;
+        }
+        if(!fresh || !pointing || !movie)return false;
+        seen_=request.press;movie_=movie;down_=true;return true;
+    }
+    // Drop a request that no movie took in time; it must not click later.
+    void Expire(uint32_t press) {seen_=press;}
+};
+// Bit zero only. A button the player holds on the real mouse stays theirs.
+// A menu covered by a question keeps the bit until it is updated again, so
+// remember every movie we pressed. The addresses are only compared.
+class MovieButton {
+    uintptr_t movies_[8]{};
+    unsigned next_=0;
+public:
+    uint32_t Apply(uintptr_t movie,uint32_t native,bool down) {
+        uintptr_t* own=nullptr;
+        for(auto& m:movies_)if(m && m==movie)own=&m;
+        if(down) {
+            if(!(native&1) && !own){movies_[next_]=movie;next_=(next_+1)%8;}
+            return native|1;
+        }
+        if(!own)return native;
+        *own=0;return native&~1u;
+    }
+};
 // Production dispatch contract, also used by the CPU actual-body fixture.
 // Original is invoked exactly once, even when ownership/math refuses.
 template<class Original,class Project> bool Transform(bool enabled,uintptr_t caller,

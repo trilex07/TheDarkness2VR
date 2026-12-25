@@ -121,9 +121,8 @@ Simulator, 2026-12-25, real game, DLL built with -DiagnosticCapture, three sessi
 - Swap sticks works live.
 - The save's main pistol fired in neither mode, most likely for lack of ammunition.
 Seen in both modes, not changed here:
-- In native dialogs the trigger is pad A, so it confirms even when the ray points at
-  Cancel; only B cancels. The New Game warning about deleting the campaign can be
-  accepted this way.
+- Fixed after this trial, see HANDOFF-menu-laser-click-20261225.md: in native dialogs the
+  trigger was pad A, so it confirmed even with the ray on Cancel.
 - While the settings panel is open the guns return to the native pose; the laser
   starts slightly beside the muzzle.
 Not covered: headset, heart pull and executions, temple and hip gestures, ammo

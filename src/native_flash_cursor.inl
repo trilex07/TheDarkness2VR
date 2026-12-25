@@ -13,6 +13,55 @@ static std::atomic<uint64_t> g_flashCursorXY{0},g_flashCursorTime{0};
 static bool NativeFlashCursorInstalled() {
     return g_nativeFlashCursorInstalled.load(std::memory_order_acquire);
 }
+static std::atomic<uint32_t> g_menuClickPress{0};
+static std::atomic<uint64_t> g_menuClickTime{0};
+static std::atomic<d2vr_flash_cursor::Target> g_menuQuestion{d2vr_flash_cursor::Target::Pad}; // Pad: not a question
+// Input thread, only after ControllerMenuConfirmReady: movie and point are the
+// ones the ray owns now.
+static d2vr_flash_cursor::Target MenuLaserTarget() {
+    using d2vr_flash_cursor::Target;
+    if(!g_nativeFlashRayCursor || !NativeFlashCursorInstalled() || !ControllerMenuEnabled())return Target::Pad;
+    const auto question=g_menuQuestion.load(std::memory_order_acquire);
+    if(question!=Target::Pad)return question;
+    // The talent tree keeps pad A: a click there is not tested yet.
+    return g_menuLaserClick && !(NativeVrMenuFlags()&d2vr_action_movies::Talents)?Target::Click:Target::Pad;
+}
+// Native window thread, inside the update of this movie, so its definition lives.
+static d2vr_flash_cursor::Target MovieQuestion(uintptr_t movie,d2vr_flash_cursor::Point point) {
+    using d2vr_flash_cursor::Target;
+    const auto read=[](uint32_t address,void* output,size_t length) {
+        SIZE_T bytes=0;
+        return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),output,length,&bytes) && bytes==length;
+    };
+    uint32_t ref=0,definition=0,size[2]{};char name[64]{};
+    if(!read(uint32_t(movie)+0x34,&ref,4) || !d2vr_menu_native::Pointer(ref) || !read(ref,&definition,4) ||
+       !d2vr_action_movies::DefinitionName(definition,read,name) || !d2vr_action_movies::IsQuestion(name))return Target::Pad;
+    if(!read(uint32_t(movie)+0x48,size,8))return Target::Nothing;
+    return d2vr_flash_cursor::QuestionTarget(point,int(size[0]),int(size[1]));
+}
+static void RequestMenuLaserClick(bool begin) {
+    if(begin)g_menuClickPress.fetch_add(1,std::memory_order_relaxed);
+    g_menuClickTime.store(GetTickCount64(),std::memory_order_release);
+}
+static void ReleaseMenuLaserClick() {g_menuClickTime.store(0,std::memory_order_release);}
+// Native window thread, inside the movie's own update: CB7257 calls our getter
+// and CB727C reads movie+F0 for 591650. Only the movie making this call is
+// written, never a stored address.
+static void ApplyMenuLaserClick(uintptr_t movie,bool pointing) {
+    static d2vr_flash_cursor::MovieClick click;
+    static d2vr_flash_cursor::MovieButton button;
+    static uint64_t beganAt=0;static uint32_t lastPress=0;
+    const auto now=GetTickCount64(),time=g_menuClickTime.load(std::memory_order_acquire);
+    const auto press=g_menuClickPress.load(std::memory_order_relaxed);
+    if(press!=lastPress){lastPress=press;beganAt=now;}
+    if(now-beganAt>150)click.Expire(press);
+    const bool down=click.Update(movie,{press,time && now>=time && now-time<=150},pointing);
+    auto* mask=reinterpret_cast<uint32_t*>(movie+0xF0);
+    const auto before=*mask,after=button.Apply(movie,before,down);
+    if(after==before)return;
+    *mask=after;
+    Log("[MenuLaserClick] movie=%p button %s",reinterpret_cast<void*>(movie),down?"down":"up");
+}
 using FlashTransform=void(__thiscall*)(void*,int*,int*);
 static bool FlashRead(uint32_t address,uint32_t& value) {
     SIZE_T bytes=0;
@@ -100,8 +149,11 @@ static __declspec(noinline) void __fastcall NativeFlashMousePosition(void* mouse
        g_nativeFlashMouseTable.Owns(mouse)) {
         const auto movie=reinterpret_cast<uintptr_t>(x)-0xE0;
         d2vr_flash_cursor::Point point,raw;
-        if(FlashRayPoint(movie,point,&raw,uint32_t(reinterpret_cast<uintptr_t>(mouse)))) {
+        const bool pointing=FlashRayPoint(movie,point,&raw,uint32_t(reinterpret_cast<uintptr_t>(mouse)));
+        ApplyMenuLaserClick(movie,pointing);
+        if(pointing) {
             *x=raw.x;*y=raw.y;
+            g_menuQuestion.store(MovieQuestion(movie,point),std::memory_order_release);
             g_flashCursorMovie.store(uint32_t(movie),std::memory_order_relaxed);
             g_flashCursorXY.store(uint64_t(uint32_t(point.x))|(uint64_t(uint32_t(point.y))<<32),std::memory_order_relaxed);
             g_flashCursorTime.store(GetTickCount64(),std::memory_order_release);

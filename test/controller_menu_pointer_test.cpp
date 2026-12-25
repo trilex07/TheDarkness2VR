@@ -4,6 +4,7 @@
 #include <xinput.h>
 #include "../src/controller_menu_pointer.h"
 #include "../src/vr_settings.h"
+#include "../src/native_flash_cursor.h"
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
@@ -16,6 +17,10 @@ static unsigned NativeVrMenuFlags(){return 0;}
 static unsigned NativeActionMovies(){return 0;}
 static bool ControllerMenuConfirmReady(){return ready;}
 static bool MenuConfirmActive(){return nativeMenu;}
+using d2vr_flash_cursor::Target;static Target route=Target::Pad;static bool clickHeld=false;static unsigned clickPresses=0;
+static Target MenuLaserTarget(){return route;}
+static void RequestMenuLaserClick(bool begin){clickPresses+=begin;clickHeld=true;}
+static void ReleaseMenuLaserClick(){clickHeld=false;}
 static void Log(const char*,...){}
 #include "d2vr_menu_confirm_under_test.inl"
 static XINPUT_GAMEPAD Confirm(BYTE trigger,WORD buttons=0){
@@ -54,5 +59,23 @@ int main(){
     Confirm(0);nativeMenu=false;gp=Confirm(255);CHECK(gp.bRightTrigger==255);CHECK(!(gp.wButtons&XINPUT_GAMEPAD_A));
     Confirm(0);nativeMenu=true;ready=true;gp=Confirm(255,XINPUT_GAMEPAD_B);CHECK(gp.wButtons&XINPUT_GAMEPAD_A);CHECK(gp.wButtons&XINPUT_GAMEPAD_B);
     gp=Confirm(0,XINPUT_GAMEPAD_A);CHECK(gp.wButtons&XINPUT_GAMEPAD_A); // physical A untouched
+    // Laser route: a pull is one mouse click and never the pad A that would
+    // confirm the focused OK of a question while the laser is on Cancel.
+    Confirm(0);route=Target::Click;ready=true;gp=Confirm(255);
+    CHECK(!(gp.wButtons&XINPUT_GAMEPAD_A));CHECK(!gp.bRightTrigger);CHECK(clickHeld&&clickPresses==1);
+    ready=false;gp=Confirm(255);CHECK(clickHeld&&clickPresses==1);CHECK(!(gp.wButtons&XINPUT_GAMEPAD_A));
+    route=Target::Pad;gp=Confirm(255);CHECK(!(gp.wButtons&XINPUT_GAMEPAD_A)); // no switch to A inside one pull
+    gp=Confirm(0);CHECK(!clickHeld);CHECK(!(gp.wButtons&XINPUT_GAMEPAD_A));
+    route=Target::Click;ready=false;gp=Confirm(255);CHECK(!clickHeld&&clickPresses==1); // off the menu: nothing
+    ready=true;gp=Confirm(255);CHECK(clickHeld&&clickPresses==2);
+    g_nativeRegionManager=5;gp=Confirm(255);CHECK(!clickHeld);CHECK(!(gp.wButtons&XINPUT_GAMEPAD_A)); // menu gone
+    Confirm(0);route=Target::Pad;gp=Confirm(255);CHECK(gp.wButtons&XINPUT_GAMEPAD_A);Confirm(0); // pad navigation
+    // Question window: the answer is the hint under the laser, fixed for the pull.
+    route=Target::Decline;gp=Confirm(255);CHECK(gp.wButtons==XINPUT_GAMEPAD_B);CHECK(!gp.bRightTrigger);
+    route=Target::Accept;gp=Confirm(255);CHECK(gp.wButtons==XINPUT_GAMEPAD_B);Confirm(0);
+    gp=Confirm(255);CHECK(gp.wButtons==XINPUT_GAMEPAD_A);Confirm(0);
+    route=Target::Nothing;gp=Confirm(255);CHECK(!gp.wButtons&&!gp.bRightTrigger);
+    route=Target::Accept;gp=Confirm(255);CHECK(!gp.wButtons);Confirm(0); // a pull beside the hints cannot slide onto OK
+    CHECK(!clickHeld&&clickPresses==2);
     std::printf("PASS controller menu projection/readiness/actual confirm %u checks\n",checks);
 }

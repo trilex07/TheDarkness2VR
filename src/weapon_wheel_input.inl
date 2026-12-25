@@ -586,6 +586,8 @@ static void ApplyMenuTriggerConfirm(XINPUT_GAMEPAD& gp) {
     static bool wasDown=false;
     static bool menu=false;
     static bool confirmed=false;
+    using d2vr_flash_cursor::Target;
+    static Target target=Target::Pad; // fixed for the whole pull
     static bool lastWorld=false;
     static LONG lastManager=0;
     const LONG manager=g_nativeRegionManager;
@@ -598,12 +600,27 @@ static void ApplyMenuTriggerConfirm(XINPUT_GAMEPAD& gp) {
     if(down && !wasDown) Log("[R2Route] menu=%d world=%d inputContext=%d stickY=%d buttonsBefore=0x%04X",
         int(menu),int(g_in3DGameplayMode),int(g_inputContext),int(gp.sThumbRY),unsigned(gp.wButtons));
     wasDown=down;
+    if(!down || !menu) {
+        if(target==Target::Click)ReleaseMenuLaserClick();
+        target=Target::Pad;
+    }
     if(!down) {menu=false;confirmed=false;}
     if(menu && down) {
-        // Once accepted, retain one native A hold until trigger release.
-        // Moving the ray away/back while held cannot create another A edge.
+        // Once accepted, retain one native hold until trigger release.
+        // Moving the ray away/back while held cannot create another edge.
         if(confirmed || ControllerMenuConfirmReady()) {
-            gp.wButtons|=XINPUT_GAMEPAD_A;confirmed=true;
+            // Pad A confirms the item that holds the gamepad focus. In a native
+            // question that is OK even while the laser is on Cancel.
+            const bool begin=!confirmed;
+            if(begin) {
+                target=MenuLaserTarget();
+                if(target==Target::Accept || target==Target::Decline || target==Target::Nothing)
+                    Log("[MenuLaserClick] question answer=%s",target==Target::Accept?"OK":target==Target::Decline?"Cancel":"none");
+            }
+            if(target==Target::Click)RequestMenuLaserClick(begin);
+            else if(target==Target::Decline)gp.wButtons|=XINPUT_GAMEPAD_B;
+            else if(target!=Target::Nothing)gp.wButtons|=XINPUT_GAMEPAD_A;
+            confirmed=true;
         }
         gp.bRightTrigger=0;
     }

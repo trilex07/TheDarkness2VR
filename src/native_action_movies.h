@@ -27,15 +27,21 @@ inline unsigned Classify(const char* name) {
 // Borrow only while the native window/list owner holds movie AND definition
 // references. This does not establish ownership. Names are exact asset basenames,
 // not substring guesses, and never change cinematic/camera classification.
-template<class Read> unsigned InspectDefinition(uint32_t definition,Read read,bool settingsMenu=false) {
+template<class Read> bool DefinitionName(uint32_t definition,Read read,char (&basename)[64]) {
     uint32_t table=0,metadata=0,name=0;
     if(definition<0x10000 || (definition&3) || definition>UINT32_MAX-8 ||
        !read(definition,&table,4) || table!=0xFDAFB8 ||
        !read(definition+4,&metadata,4) || metadata<0x10000 || (metadata&3) || metadata>UINT32_MAX-8 ||
        !read(metadata,&table,4) || table!=0xF6B40C || !read(metadata+4,&name,4) ||
-       name<0x10000 || name>UINT32_MAX-64)return 0;
+       name<0x10000 || name>UINT32_MAX-64)return false;
+    return read(name,basename,sizeof(basename)) && std::memchr(basename,0,sizeof(basename));
+}
+// The game's own yes/no and notice window. Its OK and Cancel are only gamepad
+// hints (A and B), not items a mouse click could press.
+inline bool IsQuestion(const char* name) {return !std::strcmp(name,"Confirm.swf");}
+template<class Read> unsigned InspectDefinition(uint32_t definition,Read read,bool settingsMenu=false) {
     char basename[64]{};
-    if(!read(name,basename,sizeof(basename)) || !std::memchr(basename,0,sizeof(basename)))return 0;
+    if(!DefinitionName(definition,read,basename))return 0;
     return settingsMenu ? ClassifyMenu(basename) : Classify(basename);
 }
 }

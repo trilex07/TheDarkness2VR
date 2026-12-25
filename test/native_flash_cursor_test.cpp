@@ -46,7 +46,7 @@ static void* Code(const char* file,bool transform) {
     DWORD previous=0;Check(VirtualProtect(storage,65536,PAGE_EXECUTE_READ,&previous)!=FALSE,"CPU seal RX");
     FlushInstructionCache(GetCurrentProcess(),code,bytes.size());return code;
 }
-static bool g_nativeFlashRayCursor=true,controllerEnabled=true;
+static bool g_nativeFlashRayCursor=true,g_menuLaserClick=true,controllerEnabled=true;
 using FixtureTransform=void(__thiscall*)(void*,int*,int*);
 static FixtureTransform g_fixtureTransform=nullptr;
 using FixtureGetter=void(__thiscall*)(void*,int*,int*);
@@ -281,6 +281,46 @@ int main(int argc,char** argv) {
     phase=2;NativeFlashMousePosition(mouse,nullptr,px,py);Check(*px==761 && *py==1071,"Title getter untouched");phase=1;
     g_nativeFlashRayCursor=false;NativeFlashMousePosition(mouse,nullptr,px,py);Check(*px==761 && *py==1071,"OFF getter unchanged");g_nativeFlashRayCursor=true;
     Set(0x17000,0x18000);NativeFlashMousePosition(mouse,nullptr,px,py);Check(*px==761 && *py==1071,"replaced native mouse owner refuses");
+    // Trigger click: the actual getter hook sets bit zero of movie+F0, which the
+    // native caller reads right after it; the actual consumer receives it.
+    {
+        Setup();testCaller=0xCB7259;Set(0x17000,ma);Set(ma,uint32_t(reinterpret_cast<uintptr_t>(g_nativeFlashMouseTable.Table())));Set(ma+4,0x01000000);Set(ma+0x1A4,0x19000);
+        auto* mask=reinterpret_cast<uint32_t*>(movieStorage+0xF0);*mask=0;
+        const auto step=[&]{NativeFlashMousePosition(mouse,nullptr,px,py);tick+=11;g_menuSurface.time=tick;return *mask;};
+        Check(step()==0,"no request, no button");
+        RequestMenuLaserClick(true);Check(step()==1,"press under the ray");
+        position(playerStorage,*px,*py,int(*mask));Check(*reinterpret_cast<int*>(playerStorage+0x50)==1,"actual consumer gets the button");
+        RequestMenuLaserClick(false);Check(step()==1,"held");ReleaseMenuLaserClick();Check(step()==0,"released");Check(step()==0,"one click only");
+        RequestMenuLaserClick(true);ReleaseMenuLaserClick();Check(step()==1 && step()==0,"a tap between two updates still clicks");
+        RequestMenuLaserClick(true);step();Ray(1.5,.5);Check(step()==0,"ray left the menu: release");
+        Ray(.595,.871);RequestMenuLaserClick(false);Check(step()==0,"no new press inside the same pull");ReleaseMenuLaserClick();step();
+        Ray(1.5,.5);RequestMenuLaserClick(true);step();tick+=400;g_menuSurface.time=tick;Ray(.595,.871);
+        RequestMenuLaserClick(false);Check(step()==0,"an old press never clicks later");ReleaseMenuLaserClick();step();
+        *mask=1;Check(step()==1,"real mouse button stays");RequestMenuLaserClick(true);Check(step()==1,"both held");
+        ReleaseMenuLaserClick();Check(step()==1,"our release leaves the real button");*mask=2;Check(step()==2,"other buttons untouched");*mask=0;
+        RequestMenuLaserClick(true);tick+=200;g_menuSurface.time=tick;step();tick+=200;Check(step()==0,"input thread stopped: release");
+        ReleaseMenuLaserClick();step();*mask=0;
+        // Question window of the game, by the exact movie name.
+        using d2vr_flash_cursor::Target;using d2vr_flash_cursor::QuestionTarget;
+        Check(QuestionTarget({355,379},1120,584)==Target::Accept && QuestionTarget({754,379},1120,584)==Target::Decline,"measured hints");
+        Check(QuestionTarget({331,379},1120,584)==Target::Accept && QuestionTarget({790,379},1120,584)==Target::Decline,"hint edges");
+        Check(QuestionTarget({560,379},1120,584)==Target::Nothing && QuestionTarget({355,300},1120,584)==Target::Nothing &&
+              QuestionTarget({100,379},1120,584)==Target::Nothing && QuestionTarget({355,379},0,584)==Target::Nothing,"beside the hints");
+        Check(d2vr_action_movies::IsQuestion("Confirm.swf") && !d2vr_action_movies::IsQuestion("MainMenu.swf") &&
+              !d2vr_action_movies::IsQuestion("ConversationPopUp.swf"),"exact name");
+        g_menuQuestion=Target::Pad;Check(MenuLaserTarget()==Target::Click,"menu: click");
+        phase=d2vr_action_movies::Talents;Check(MenuLaserTarget()==Target::Pad,"talent tree: pad A");
+        g_menuQuestion=Target::Decline;Check(MenuLaserTarget()==Target::Decline,"question over the talent tree");phase=1;
+        g_menuLaserClick=false;Check(MenuLaserTarget()==Target::Decline,"question answered by the ray with the option off");
+        g_menuQuestion=Target::Pad;Check(MenuLaserTarget()==Target::Pad,"option off: pad A");g_menuLaserClick=true;
+        controllerEnabled=false;Check(MenuLaserTarget()==Target::Pad,"stick navigation: pad A");controllerEnabled=true;
+        // Menu -> question on top -> menu again.
+        d2vr_flash_cursor::MovieClick click;d2vr_flash_cursor::MovieButton button;uint32_t menu=0,question=0;
+        const auto on=[&](uintptr_t m,uint32_t& bits,uint32_t press,bool held){bits=button.Apply(m,bits,click.Update(m,{press,held},true));return bits;};
+        Check(on(1,menu,1,true)==1,"menu pressed");Check(on(2,question,1,true)==0,"held pull does not press the question");
+        Check(on(2,question,1,false)==0,"idle");Check(on(2,question,2,true)==1 && on(2,question,2,false)==0,"question clicked");
+        Check(on(1,menu,2,false)==0,"covered menu is released when it returns");Check(on(1,menu,3,true)==1 && on(1,menu,3,false)==0,"and clicks again");
+    }
     Setup();
     d2vr_flash_cursor::Point unchanged{123,456};auto image=g_menuSurface.flashImage;
     Check(!d2vr_flash_cursor::Map(image,Measured(),-0.01,.5,unchanged) && unchanged.x==123,"outside ray untouched");

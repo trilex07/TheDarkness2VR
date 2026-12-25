@@ -191,6 +191,9 @@ static bool NativeFlashCursorInstalled();
 static bool NativeFlashCursorReady();
 static bool InstallNativeFlashCursor();
 #else
+static d2vr_flash_cursor::Target MenuLaserTarget(){return d2vr_flash_cursor::Target::Pad;}
+static void RequestMenuLaserClick(bool){}
+static void ReleaseMenuLaserClick(){}
 static bool NativeFlashCursorInstalled(){return false;}
 static bool NativeFlashCursorReady(){return false;}
 #endif

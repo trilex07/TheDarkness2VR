@@ -166,6 +166,9 @@ namespace {
 static bool CinemaSceneThisFrame();
 static bool MenuConfirmActive();
 static bool ControllerMenuConfirmReady();
+static d2vr_flash_cursor::Target MenuLaserTarget();
+static void RequestMenuLaserClick(bool begin);
+static void ReleaseMenuLaserClick();
 static unsigned NativeVrMenuFlags();
 static bool NativeMenuPresentationActive();
 static void PrepareWorldMarkerMovies();
@@ -232,6 +235,7 @@ float g_gazeThrowAssist=1.f;     // [EyeTracking] GazeThrowAssist (percent): gaz
 bool g_gazeMenu=false;            // [EyeTracking] GazeMenu: menu cursor follows the gaze (experimental, off: user 01:01)
 bool g_gazeWheel=true;            // [EyeTracking] GazeWheel: weapon wheel item under the gaze is selected
 bool g_gazeMenuForceCursor=true;  // [EyeTracking] GazeMenuForceCursor: put the top Flash movie in cursor mode while gazing
+bool g_menuLaserClick=true; // [Input] MenuLaserClick: menu trigger clicks under the laser; 0 = pad A
 bool g_nativeFlashRayCursor=true; // [Input] NativeFlashRayCursor: submitted menu -> native Flash event
 int g_gazeMenuMode=2;             // [EyeTracking] GazeMenuMode: 2 relative mouse input (events), 1 native setter
 bool g_ammoHudEnabled=true;       // [Input] AmmoHud: magazine counter on the back of each armed hand
@@ -1009,6 +1013,7 @@ void LoadConfig() {
     g_gazeThrow = GetPrivateProfileIntA("EyeTracking", "GazeThrow", 1, chosenIni) != 0;
     g_gazeThrowAssist = std::min(100u,GetPrivateProfileIntA("EyeTracking", "GazeThrowAssist", 100, chosenIni))*.01f;
     g_gazeMenu = GetPrivateProfileIntA("EyeTracking", "GazeMenu", 0, chosenIni) != 0;
+    g_menuLaserClick = GetPrivateProfileIntA("Input", "MenuLaserClick", 1, chosenIni) != 0;
     g_nativeFlashRayCursor = GetPrivateProfileIntA("Input", "NativeFlashRayCursor", 1, chosenIni) != 0;
     g_gazeWheel = GetPrivateProfileIntA("EyeTracking", "GazeWheel", 1, chosenIni) != 0;
     g_gazeMenuMode = GetPrivateProfileIntA("EyeTracking", "GazeMenuMode", 2, chosenIni)==1 ? 1 : 2;
