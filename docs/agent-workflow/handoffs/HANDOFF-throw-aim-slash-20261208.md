@@ -15,7 +15,7 @@ where they look; (2) thrown props stick to the nearest enemy instead of the aim.
   the head turns (HeadLookMode=0, HeadGeometry=1). Hypothesis: offset = head yaw vs
   game camera. Not yet measured.
 
-## Change (source in D:/projekty/darkness2-dlaa-txrfg, uncommitted)
+## Change (source in a local work tree, uncommitted)
 - `[Input] ThrowStrokeFallback` (default 0): untargeted armed throws follow the aim
   ray (gaze/controller), not the swing.
 - `[Input] ThrowTargetConeDeg` (default 5, 0..12, 0 = no snap): native target query

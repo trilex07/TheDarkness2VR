@@ -68,14 +68,14 @@ src/d3d9.cpp:6285  } else if(ev.type==XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) 
 
 ### D2-04: build.ps1 succeeds without TXRFG and has a machine-specific fallback path
 
-P2, OPEN
+P2, PARTLY DONE
 
 ```text
 build.ps1:38  (machine path)
 build.ps1:48  if (Test-Path $txfgLib) {
 ```
 
-- Change: Fail when txfg.lib is missing, unless an explicit switch such as -NoTxfg is given. Remove the fallback path.
+- Change: Fail when txfg.lib is missing, unless an explicit switch is given. The machine fallback path was removed on 2026-12-25 and a missing library now prints a warning.
 - Done when: A build without the library exits with an error.
 
 ### D2-05: The ring writer takes the first free slot and may overwrite one the GPU still reads
