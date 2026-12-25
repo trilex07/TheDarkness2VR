@@ -16,7 +16,7 @@ struct VrSettingsRenderer {
     bool drawnPointer=false;
     HDC dc=nullptr;
     HBITMAP bitmap=nullptr;
-    HFONT font=nullptr;
+    HFONT font=nullptr,smallFont=nullptr;
     HGDIOBJ oldBitmap=nullptr,oldFont=nullptr;
     void* pixels=nullptr;
     void Reset() {
@@ -27,9 +27,10 @@ struct VrSettingsRenderer {
         if(dc && oldFont && oldFont!=HGDI_ERROR)SelectObject(dc,oldFont);
         if(dc && oldBitmap && oldBitmap!=HGDI_ERROR)SelectObject(dc,oldBitmap);
         if(font)DeleteObject(font);
+        if(smallFont)DeleteObject(smallFont);
         if(bitmap)DeleteObject(bitmap);
         if(dc)DeleteDC(dc);
-        dc=nullptr;bitmap=nullptr;font=nullptr;oldBitmap=oldFont=nullptr;pixels=nullptr;
+        dc=nullptr;bitmap=nullptr;font=smallFont=nullptr;oldBitmap=oldFont=nullptr;pixels=nullptr;
     }
     bool Ensure() {
         if(session!=g_xrSession)Reset();
@@ -65,7 +66,9 @@ struct VrSettingsRenderer {
         if(dc)bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&pixels,nullptr,0);
         font=CreateFontW(-23,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
             OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"Segoe UI");
-        if(!dc || !bitmap || !pixels || !font){Reset();return false;}
+        smallFont=CreateFontW(-15,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+        if(!dc || !bitmap || !pixels || !font || !smallFont){Reset();return false;}
         oldBitmap=SelectObject(dc,bitmap);oldFont=SelectObject(dc,font);
         if(!oldBitmap || oldBitmap==HGDI_ERROR || !oldFont || oldFont==HGDI_ERROR){Reset();return false;}
         SetBkMode(dc,TRANSPARENT);return true;
@@ -77,6 +80,11 @@ struct VrSettingsRenderer {
     }
     bool Text(int x,int y,const wchar_t* text) {
         SetTextColor(dc,RGB(240,245,250));return TextOutW(dc,x,y,text,int(wcslen(text)))!=0;
+    }
+    bool SmallText(int x,int y,const wchar_t* text) {
+        const auto old=SelectObject(dc,smallFont);
+        if(!old || old==HGDI_ERROR)return false;
+        const bool ok=Text(x,y,text);SelectObject(dc,old);return ok;
     }
     bool Draw() {
         using namespace d2vr_settings;
@@ -113,21 +121,32 @@ struct VrSettingsRenderer {
                    !button(SettingRect(1),options.polishText?tr(L"[x] Polski tekst gry i menu VR",L"[x] Polish game text and VR menu"):tr(L"[ ] Polski tekst gry i menu VR",L"[ ] Polish game text and VR menu")) ||
                    !Text(28,222,tr(L"J\u0119zyk i supersampling: po restarcie gry.",L"Game language / supersampling: restart game.")))return false;
             } else if(options.page==2) {
-                if(!button(ControlRect(0),options.headRelativeMovement?tr(L"[x] Ruch wzgl\u0119dem g\u0142owy",L"[x] Head-relative movement"):tr(L"[ ] Ruch wzgl\u0119dem g\u0142owy",L"[ ] Head-relative movement")) ||
-                   !button(ControlRect(1),options.weaponLaser==2?tr(L"Celowanie: Punkt",L"Aim indicator: Dot"):options.weaponLaser==1?tr(L"Celowanie: Laser",L"Aim indicator: Laser"):tr(L"Celowanie: Wy\u0142.",L"Aim indicator: Off")) ||
+                // Names follow the saved choice: which controller now has the
+                // off-hand grip, the weapon grip and each stick.
+                const bool lh=options.leftHanded,ss=options.swapSticks;
+                const wchar_t *offGrip=lh?L"R1":L"L1",*gunGrip=lh?L"L1":L"R1",*moveClick=ss?L"R3":L"L3";
+                const auto text=[&](const wchar_t* format,const wchar_t* a,const wchar_t* b) {
+                    swprintf_s(label,format,a,b);return label;
+                };
+                if(!button(HalfRect(ControlRect(0),true),ss?tr(L"[x] Zamie\u0144 ga\u0142ki",L"[x] Swap sticks"):tr(L"[ ] Zamie\u0144 ga\u0142ki",L"[ ] Swap sticks")) ||
+                   !button(HalfRect(ControlRect(1),true),lh?tr(L"[x] Tryb lewor\u0119czny",L"[x] Left-handed mode"):tr(L"[ ] Tryb lewor\u0119czny",L"[ ] Left-handed mode")))return false;
+                if(!button(HalfRect(ControlRect(0),false),options.headRelativeMovement?tr(L"[x] Ruch wzgl\u0119dem g\u0142owy",L"[x] Head-relative movement"):tr(L"[ ] Ruch wzgl\u0119dem g\u0142owy",L"[ ] Head-relative movement")) ||
+                   !button(HalfRect(ControlRect(1),false),options.weaponLaser==2?tr(L"Celowanie: Punkt",L"Aim indicator: Dot"):options.weaponLaser==1?tr(L"Celowanie: Laser",L"Aim indicator: Laser"):tr(L"Celowanie: Wy\u0142.",L"Aim indicator: Off")) ||
                    !button(ControlRect(2),options.cinemaMode==2?tr(L"Tryb: Kino (zapisany)",L"Mode: Cinema (saved)"):
                        options.cinemaMode==1?tr(L"Tryb: VR (zapisany)",L"Mode: VR (saved)"):
                        tr(L"Tryb: Automatyczny",L"Mode: Automatic")) ||
                    !button(ControlRect(3),options.tentacleControllerGuide?
+                       lh?tr(L"[x] Celowanie mack\u0105 praw\u0105 r\u0119k\u0105",L"[x] Right-hand tentacle aiming guide"):
                        tr(L"[x] Celowanie mack\u0105 lew\u0105 r\u0119k\u0105",L"[x] Left-hand tentacle aiming guide"):
+                       lh?tr(L"[ ] Celowanie mack\u0105 praw\u0105 r\u0119k\u0105",L"[ ] Right-hand tentacle aiming guide"):
                        tr(L"[ ] Celowanie mack\u0105 lew\u0105 r\u0119k\u0105",L"[ ] Left-hand tentacle aiming guide")) ||
-                   !button(ControlRect(4),options.tentacleButtonThrow?
-                       tr(L"[x] Rzut mack\u0105: L1 + L3",L"[x] Tentacle throw: L1 + L3"):
-                       tr(L"[ ] Rzut mack\u0105: L1 + L3",L"[ ] Tentacle throw: L1 + L3")))return false;
-                if(!Text(28,282,tr(L"L1: chwyt i rzut (tam gdzie patrzysz). R1 + machni\u0119cie: ci\u0119cie.",L"L1: grab and throw (where you look). R1 + swing: slash.")) ||
-                   !Text(28,300,tr(L"L1 + prawa ga\u0142ka w kierunek: krzy\u017cak (wyb\u00f3r egzekucji).",L"L1 + right stick direction: D-pad (execution choice).")) ||
-                   !Text(28,318,tr(L"R1 + \u25cb/\u2715/\u25a1/\u25b3: ustaw w ini [Input] ComboR1*.",L"R1 + face buttons: set in ini [Input] ComboR1*.")) ||
-                   !Text(28,336,tr(L"Ci\u0119cie i rzut celuj\u0105 g\u0142ow\u0105: SlashHeadAim / ThrowHeadAim.",L"Slash and throw aim with the head: SlashHeadAim / ThrowHeadAim.")))return false;
+                   !button(ControlRect(4),text(options.tentacleButtonThrow?
+                       tr(L"[x] Rzut mack\u0105: %s + %s",L"[x] Tentacle throw: %s + %s"):
+                       tr(L"[ ] Rzut mack\u0105: %s + %s",L"[ ] Tentacle throw: %s + %s"),offGrip,moveClick)))return false;
+                if(!SmallText(28,275,text(tr(L"%s: chwyt i rzut (tam gdzie patrzysz). %s + machni\u0119cie: ci\u0119cie.",L"%s: grab and throw (where you look). %s + swing: slash."),offGrip,gunGrip)) ||
+                   !SmallText(28,291,text(tr(L"%s + %s ga\u0142ka w kierunek: krzy\u017cak (wyb\u00f3r egzekucji).",L"%s + %s stick direction: D-pad (execution choice)."),offGrip,ss?tr(L"lewa",L"left"):tr(L"prawa",L"right"))) ||
+                   !SmallText(28,307,text(tr(L"%s + \u25cb/\u2715/\u25a1/\u25b3: ustaw w ini [Input] ComboR1*.%s",L"%s + face buttons: set in ini [Input] ComboR1*.%s"),gunGrip,L"")) ||
+                   !SmallText(28,323,tr(L"Ci\u0119cie i rzut celuj\u0105 g\u0142ow\u0105: SlashHeadAim / ThrowHeadAim.",L"Slash and throw aim with the head: SlashHeadAim / ThrowHeadAim.")))return false;
             } else {
                 const auto tc=d2vr_txfg::LoadLive();
                 const Rect r0=OptSettingRect(0),r1=OptSettingRect(1),r2=OptSettingRect(2);
@@ -154,8 +173,11 @@ struct VrSettingsRenderer {
                     tc.frameGenMode==d2vr_txfg::FgFixed?L"Fixed":tr(L"WY\u0141.",L"OFF"),dText);
                 if(!Text(24,240,label))return false;
             }
-            if(!Text(24,280,options.failed?tr(L"B\u0142\u0105d zapisu ustawie\u0144",L"Could not save/apply settings"):
-                options.pending?tr(L"Zapisano. Uruchom gr\u0119 ponownie.",L"Saved. Restart the game."):L"INSERT: VR settings") ||
+            // The Controls page keeps its hints at y=275..339, so its status line
+            // is a small one below them; the other pages are unchanged.
+            const auto status=options.failed?tr(L"B\u0142\u0105d zapisu ustawie\u0144",L"Could not save/apply settings"):
+                options.pending?tr(L"Zapisano. Uruchom gr\u0119 ponownie.",L"Saved. Restart the game."):L"INSERT: VR settings";
+            if(!(options.page==2?SmallText(28,339,status):Text(24,280,status)) ||
                !button(CloseRect,tr(L"Zamknij",L"Close")))return false;
         }
         if(pointer.visible && !Fill({std::max(0,px-3),std::max(0,py-3),

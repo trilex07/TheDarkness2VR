@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include "../src/vr_handedness.h"
 #include "../src/vr_settings.h"
 #include "../src/vr_input.h"
 #include "../src/vr_gameplay_options.h"
@@ -22,6 +23,8 @@ static struct Hand {XrPosef aim{{0,0,0,1},{0,1.6f,0}};bool aimValid=true;float s
 static struct {uint64_t id=1;bool renderTrackingValid=true;} g_trackedFrame;
 static d2vr_settings::Panel g_vrSettings;
 static d2vr_settings::ToggleAction g_vrSettingsToggle;
+static d2vr_handed::Switch g_handed;
+static unsigned wheelResets;
 static bool g_in3DGameplayMode=false;
 static bool NativeVrMainMenu(){return false;}
 static bool MenuConfirmActive(){return false;}
@@ -39,7 +42,7 @@ static struct {void SyncNativePause(bool){}} g_protectedLeftTentacle,g_protected
 static bool NativeHeldActionContext(){return false;}
 static bool g_nativeCinematicPlaying=false,circleActive=false,circleDown=false;
 static d2vr_input::ObjectiveButton g_objectiveButton;
-static void ResetWeaponWheelInput(){}
+static void ResetWeaponWheelInput(){++wheelResets;}
 static void ApplyVrSettingsAction(d2vr_settings::Action){}
 static auto g_adaptiveFPSMode=d2vr_adaptive::Mode::Off;
 static XrPosef HeadCenterPose(const XrPosef& a,const XrPosef&){return a;}
@@ -109,5 +112,28 @@ int main(){
     CHECK(!Actual(&output,stick,0,0,.25f,0));CHECK(routed.sThumbLX==-stick.sThumbLX);
     g_nativePlayerOwnerAdmitted=false;ownerFresh=false;
     CHECK(!Actual(&output,stick,0,0,.25f,0));CHECK(routed.sThumbLX==-stick.sThumbLX);
+    // Live hand switch: nothing changes while anything is held or a controller
+    // is not tracked; the first released poll commits once, clears all gesture
+    // state and sends one neutral pad.
+    g_in3DGameplayMode=false;physical={};
+    const auto quiet=resets,quietWheel=wheelResets;
+    CHECK(!Poll(false));CHECK(resets==quiet&&wheelResets==quietWheel); // default: no extra work
+    d2vr_handed::HandMap left;left.leftHanded=true;g_handed.Request(left);
+    CHECK(!Poll(false,1));CHECK(g_handed.Pending());
+    g_hands[0].squeeze=1;CHECK(!Poll(false));g_hands[0].squeeze=0;CHECK(g_handed.Pending());
+    CHECK(!Poll(false,0,true));CHECK(g_handed.Pending());
+    CHECK(!Actual(&output,{},0,0,1));CHECK(g_handed.Pending());
+    g_hands[0].aimValid=false;g_hands[1].aimValid=true;CHECK(!Actual(&output,{}));CHECK(g_handed.Pending());
+    CHECK(resets==quiet);
+    output.Gamepad.wButtons=XINPUT_GAMEPAD_A;CHECK(Poll(false));
+    CHECK(!g_handed.Pending()&&g_handed.Current()==left&&Zero(output.Gamepad));
+    CHECK(resets==quiet+1&&wheelResets==quietWheel+1);
+    CHECK(!Poll(false));CHECK(resets==quiet+1);
+    // The same with the panel open: the panel stays open and owns the input.
+    g_vrSettingsToggleKey=VK_INSERT;CHECK(!Poll(false));CHECK(Poll(true));CHECK(g_vrSettings.Open());g_vrSettings.Submitted(true);
+    g_handed.Request({});CHECK(Poll(false,1));CHECK(g_handed.Pending()&&g_vrSettings.Open());
+    CHECK(Poll(false));CHECK(!g_handed.Pending()&&g_vrSettings.Open()&&Zero(output.Gamepad));
+    CHECK(Poll(false));CHECK(g_vrSettings.Open());
+    g_vrSettings.Close();CHECK(!Poll(false));
     std::printf("PASS actual VR settings host routing %u checks\n",checks);
 }

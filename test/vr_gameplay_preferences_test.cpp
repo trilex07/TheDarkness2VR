@@ -6,13 +6,18 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include "../src/vr_handedness.h"
 #include "../src/vr_settings.h"
+#include "../src/txfg_runtime_state.h"
 static unsigned checks;
 #define CHECK(x) do{++checks;if(!(x)){printf("FAIL %d %s\n",__LINE__,#x);exit(1);}}while(0)
 static d2vr_settings::Panel g_vrSettings;
+static d2vr_handed::Switch g_handed;
 static char g_activeIni[MAX_PATH]{};
 static int g_renderW=2000,g_renderH=2000,g_nisMode=2;
 static bool g_foveatedSharpen=false;
+static int g_dlssMode=0,g_dlssPreset=11;static bool g_dlssJitter=true;
+static void SetDlssLiveOptions(bool,bool,bool){}
 static float g_foveaSharpness=.2f,g_nisSharpness=.2f;
 namespace d2vr_source_quality {enum class Mode{Supersample};}
 static auto g_sourceQualityMode=d2vr_source_quality::Mode::Supersample;
@@ -75,6 +80,30 @@ int main(){
         CHECK(WritePrivateProfileStringA("VRSettings","CinemaMode",invalid,g_activeIni));
         LoadVrPreferences(g_activeIni);CHECK(g_vrSettings.Options().cinemaMode==0 && g_vrCinemaMode.load()==0);
     }
+    // Left-handed mode and swapped sticks: off without keys, saved separately,
+    // requested at once but active only after the input poll commits.
+    using d2vr_handed::HandMap;
+    CHECK(!g_vrSettings.Options().leftHanded&&!g_vrSettings.Options().swapSticks);
+    CHECK(g_handed.Current()==HandMap{}&&!g_handed.Pending());
+    ApplyVrSettingsAction(Action::LeftHanded);CHECK(!g_vrSettings.Options().failed);
+    CHECK(g_vrSettings.Options().leftHanded&&!g_vrSettings.Options().swapSticks);
+    CHECK(GetPrivateProfileIntA("VRSettings","LeftHanded",99,g_activeIni)==1);
+    CHECK(GetPrivateProfileIntA("VRSettings","SwapSticks",99,g_activeIni)==99);
+    CHECK(g_handed.Current()==HandMap{}&&g_handed.Requested().Bits()==1);
+    ApplyVrSettingsAction(Action::SwapSticks);CHECK(g_handed.Requested().Bits()==3);
+    CHECK(GetPrivateProfileIntA("VRSettings","SwapSticks",99,g_activeIni)==1);
+    CHECK(g_handed.Commit(true)&&g_handed.Current().Bits()==3);
+    ApplyVrSettingsAction(Action::LeftHanded);CHECK(g_handed.Requested().Bits()==2);
+    CHECK(GetPrivateProfileIntA("VRSettings","LeftHanded",99,g_activeIni)==0);
+    g_vrSettings.Options()={};LoadVrPreferences(g_activeIni); // next start: active directly
+    CHECK(!g_vrSettings.Options().leftHanded&&g_vrSettings.Options().swapSticks);
+    CHECK(g_handed.Current().Bits()==2&&!g_handed.Pending());
+    for(const char* invalid:{"2","-1","4294967295","yes"}) {
+        CHECK(WritePrivateProfileStringA("VRSettings","LeftHanded",invalid,g_activeIni));
+        CHECK(WritePrivateProfileStringA("VRSettings","SwapSticks",invalid,g_activeIni));
+        LoadVrPreferences(g_activeIni);CHECK(g_handed.Current()==HandMap{});
+        CHECK(!g_vrSettings.Options().leftHanded&&!g_vrSettings.Options().swapSticks);
+    }
     CHECK(!g_tentacleControllerGuide.load()&&!g_tentacleButtonThrow.load());
     CHECK(WritePrivateProfileStringA("Input","TentacleControllerGuide","1",g_activeIni));
     LoadVrPreferences(g_activeIni);
@@ -102,6 +131,10 @@ int main(){
     ApplyVrSettingsAction(Action::CinemaMode);CHECK(g_vrSettings.Options().failed);
     CHECK(g_cinemaOverrideRequest.load()==12345);
     CHECK(g_vrSettings.Options().cinemaMode==0 && g_vrCinemaMode.load()==0);
+    for(auto action:{Action::LeftHanded,Action::SwapSticks}) { // unsaved = not applied
+        ApplyVrSettingsAction(action);CHECK(g_vrSettings.Options().failed);
+        CHECK(!g_vrSettings.Options().leftHanded&&!g_vrSettings.Options().swapSticks&&!g_handed.Pending());
+    }
     for(auto action:{Action::HeadRelativeMovement,Action::WeaponLaser}) {
         ApplyVrSettingsAction(action);CHECK(g_vrSettings.Options().failed);
         CHECK(!g_vrSettings.Options().headRelativeMovement&&!g_vrSettings.Options().weaponLaser);

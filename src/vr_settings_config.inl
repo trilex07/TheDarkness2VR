@@ -22,6 +22,9 @@ static void LoadVrPreferences(const char* ini) {
     o.tentacleButtonThrow=GetPrivateProfileIntA("Input","TentacleButtonThrow",0,ini)!=0;
     g_tentacleControllerGuide=o.tentacleControllerGuide;
     g_tentacleButtonThrow=o.tentacleButtonThrow;
+    o.leftHanded=GetPrivateProfileIntA("VRSettings","LeftHanded",0,ini)==1;
+    o.swapSticks=GetPrivateProfileIntA("VRSettings","SwapSticks",0,ini)==1;
+    {d2vr_handed::HandMap map;map.leftHanded=o.leftHanded;map.swapSticks=o.swapSticks;g_handed.Start(map);}
     const unsigned legacyLaser=GetPrivateProfileIntA("VRSettings","WeaponLaser",0,ini)!=0;
     o.weaponLaser=GetPrivateProfileIntA("VRSettings","AimIndicator",legacyLaser,ini);
     if(o.weaponLaser>2)o.weaponLaser=0;
@@ -51,6 +54,7 @@ static void LoadVrPreferences(const char* ini) {
     ++o.revision;
     Log("[VRSettings] AimIndicator=%u (0=off 1=laser 2=dot; direction preview, not collision)",o.weaponLaser);
     Log("[VRSettings] CinemaMode=%u (0=auto 1=VR 2=cinema; saved preference)",o.cinemaMode);
+    Log("[VRSettings] LeftHanded=%d SwapSticks=%d",int(o.leftHanded),int(o.swapSticks));
     Log("[VRSettings] loaded NIS=%d strength=%u SS=%u source=%dx%d voicePL=%d textPL=%d headMove=%d gunLaser=%d",
         int(o.nis),o.nisPercent,o.supersample,g_renderW,g_renderH,int(o.polishVoice),int(o.polishText),int(o.headRelativeMovement),int(o.weaponLaser));
 }
@@ -106,6 +110,10 @@ static void ApplyVrSettingsAction(d2vr_settings::Action action) {
         ok=VrWrite("TentacleButtonThrow",o.tentacleButtonThrow,"Input");
         if(ok)g_tentacleButtonThrow=o.tentacleButtonThrow;
         break;
+    // Saved now; the input poll applies the new map at the next moment with
+    // both controllers tracked and released (d2vr_handed::Switch).
+    case Action::LeftHanded:o.leftHanded=!o.leftHanded;ok=VrWrite("LeftHanded",o.leftHanded);break;
+    case Action::SwapSticks:o.swapSticks=!o.swapSticks;ok=VrWrite("SwapSticks",o.swapSticks);break;
     case Action::Voice:case Action::Text: {
         if(!StartVrLanguageHelper()){ok=false;break;}
         if(action==Action::Voice){o.polishVoice=!o.polishVoice;ok=VrWrite("PolishVoice",o.polishVoice);}
@@ -157,6 +165,12 @@ static void ApplyVrSettingsAction(d2vr_settings::Action action) {
     }
     if(ok && action==Action::CinemaMode)g_cinemaOverrideRequest.store(0,std::memory_order_release);
     if(!ok)o=previous;
+    if(action==Action::LeftHanded || action==Action::SwapSticks) {
+        d2vr_handed::HandMap map;map.leftHanded=o.leftHanded;map.swapSticks=o.swapSticks;
+        g_handed.Request(map);
+        Log("[VRSettings] LeftHanded=%d SwapSticks=%d saved=%d; applies when all controls are released",
+            int(o.leftHanded),int(o.swapSticks),int(ok));
+    }
     o.failed=!ok;++o.revision;
     if(ok){g_vrCinemaMode.store(o.cinemaMode,std::memory_order_release);g_nisMode=o.nis?g_vrNisMode:0;g_nisSharpness=g_foveaSharpness=o.nisPercent*.01f;}
     if(action==Action::WeaponLaser)Log("[VRSettings] AimIndicator=%u saved=%d",o.weaponLaser,int(ok));

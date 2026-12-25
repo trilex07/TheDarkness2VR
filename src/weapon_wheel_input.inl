@@ -362,7 +362,7 @@ struct WheelHand {
 static d2vr_wheel::HoldGate g_wheelGate;
 static d2vr_wheel::StickFlick g_stickFlick;
 static d2vr_wheel::Equip g_wheelEquip;
-static WheelHand g_wheelHand[2]; // XR order: 0 left, 1 right; only one is shown
+static WheelHand g_wheelHand[2]; // role order: 0 off hand, 1 weapon hand; only one is shown
 static WeaponLoadoutSample g_wheelOpenLoadout;
 static bool g_wheelAllowed=false;   // wheels may open / stay open
 static bool g_inputContext=false;   // gameplay context for the crouch flick
@@ -393,7 +393,8 @@ static void PublishWheelDisplay(bool open) {
     ReleaseSRWLockExclusive(&g_wheelDisplayLock);
 }
 
-// One wheel at the right hand (left hand if the right is not tracked) with
+// One wheel at the hand that holds the turning stick (right hand by default, the
+// other one if it is not tracked) with
 // every owned weapon (user request 2026-10-31 23:11).
 static XrPosef WeaponWheelPose(const XrPosef& head) {
     const auto offset=RotVec(head.orientation,.10f,-.04f,-.55f);
@@ -404,7 +405,9 @@ static void OpenWheels() {
     const auto head=HeadCenterPose(g_eyePose[0],g_eyePose[1]);
     const auto& l=g_wheelOpenLoadout.loadout;
     for(auto& w:g_wheelHand) w=WheelHand{};
-    const int h=g_hands[1].gripValid ? 1 : 0;
+    const auto handMap=g_handed.Current();
+    const int opener=int(handMap.Role(handMap.TurnStick()));
+    const int h=g_hands[opener].gripValid ? opener : 1-opener;
     auto& w=g_wheelHand[h];
     w.menu=d2vr_wheel::WeaponMenu(l,SameOneHandedModel(g_wheelOpenLoadout));
     if(g_hands[h].gripValid && w.menu.count) {
@@ -420,7 +423,7 @@ static void OpenWheels() {
     char items[96]=""; size_t used=0;
     for(int i=0;i<w.menu.count && used<sizeof(items);++i)
         used+=size_t(_snprintf_s(items+used,sizeof(items)-used,_TRUNCATE,"%s%s:%d",i?" ":"",kKind[int(w.menu.item[i].kind)],w.menu.item[i].slot));
-    Log("[WeaponWheel] open facing head, %s hand selection: [%s] equipped=%d%s; hands right=%d left=%d sameModel=%d",h ? "right":"left",
+    Log("[WeaponWheel] open facing head, %s hand selection: [%s] equipped=%d%s; hands right=%d left=%d sameModel=%d",RoleSideName(h),
         items,w.menu.equipped,w.shown ? "" : " (hidden)",l.hand[0],l.hand[1],(int)SameOneHandedModel(g_wheelOpenLoadout));
 }
 
@@ -540,7 +543,7 @@ static void ApplyWeaponWheel(XINPUT_GAMEPAD& gp) {
                     if(sector>=0) { w.pick.hover=sector; w.pick.touched=true; }
                 }
                 if(w.pick.hover!=before && w.pick.hover>=0)
-                    Log("[WeaponWheel] %s hand hovers item %d (kind=%d slot=%d)",h ? "right":"left",w.pick.hover,
+                    Log("[WeaponWheel] %s hand hovers item %d (kind=%d slot=%d)",RoleSideName(h),w.pick.hover,
                         int(w.menu.item[w.pick.hover].kind),w.menu.item[w.pick.hover].slot);
             }
             PublishWheelDisplay(true);

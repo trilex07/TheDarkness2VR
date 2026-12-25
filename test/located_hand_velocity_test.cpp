@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <limits>
 #include "../src/vr_input.h"
+#include "../src/vr_handedness.h"
 static unsigned checks=0,locates[2][2]{};
 #define CHECK(x) do{++checks;if(!(x)){printf("FAIL line %d: %s\n",__LINE__,#x);exit(1);}}while(0)
 static bool Near(float a,float b){return std::fabs(a-b)<.00002f;}
@@ -14,6 +15,8 @@ struct TrackedHand {
     bool valid=false,gripValid=false,aimValid=false;float squeeze=0;
     XrSpaceLocationFlags flags=0;XrPosef grip{},aim{};d2vr_input::Motion motion;
 } g_hands[2];
+static d2vr_handed::Switch g_handed;
+static float squeezeOf[2]{.25f,.75f};
 static XrAction g_actSqueeze[2]={Handle<XrAction>(1),Handle<XrAction>(2)};
 static XrAction g_actGripPose[2]={Handle<XrAction>(3),Handle<XrAction>(4)};
 static XrAction g_actAimPose[2]={Handle<XrAction>(5),Handle<XrAction>(6)};
@@ -34,10 +37,14 @@ struct RuntimeHand {
     XrVector3f position{},velocity{2,3,4};
 } runtime[2];
 static void Log(const char*,...){}
-static bool ReadFloat(XrAction,XrPath,float* value){*value=0;return true;}
+static bool ReadFloat(XrAction action,XrPath path,float* value){
+    const unsigned side=action==g_actSqueeze[1];CHECK(path==(side?g_pathHandRight:g_pathHandLeft));
+    *value=squeezeOf[side];return true;
+}
 static XrResult GetPose(XrSession,const XrActionStateGetInfo* info,XrActionStatePose* out){
     for(unsigned h=0;h<2;++h)for(unsigned kind=0;kind<2;++kind)
         if(info->action==(kind?g_actAimPose[h]:g_actGripPose[h])){
+            CHECK(info->subactionPath==(h?g_pathHandRight:g_pathHandLeft));
             out->isActive=runtime[h].active[kind];return XR_SUCCESS;
         }
     CHECK(false);return XR_ERROR_HANDLE_INVALID;
@@ -151,6 +158,22 @@ int main(){
         CHECK(Near(direction.x,1/std::sqrt(10.f)) && Near(direction.z,-3/std::sqrt(10.f)));
         for(unsigned n=0;n<10;++n){Step(dt);CHECK(!gesture(0).throwObject);}
     }
+    // Role map: the default reads each hand from its own controller; left-handed
+    // play swaps pose, aim, squeeze, velocity and tracking loss together. The
+    // stick switch must not touch any of it.
+    for(unsigned bits=0;bits<4;++bits){
+        const auto map=d2vr_handed::HandMap::FromBits(bits);g_handed.Start(map);Reset();
+        runtime[0].position={-.3f,1,0};runtime[1].position={.3f,1,0};
+        runtime[0].velocity={-1,0,0};runtime[1].velocity={1,0,0};Step();Step();
+        for(unsigned role=0;role<2;++role){
+            const unsigned c=(bits&1)?1-role:role;const float sign=c?1.f:-1.f;
+            CHECK(g_hands[role].valid && Near(g_hands[role].grip.position.x,.3f*sign) && Near(g_hands[role].aim.position.x,.3f*sign));
+            CHECK(Near(g_hands[role].motion.velocity.x,sign) && g_hands[role].squeeze==squeezeOf[c]);
+        }
+        runtime[1].active[0]=runtime[1].active[1]=false;Step();
+        CHECK(!g_hands[map.Role(1)].gripValid && g_hands[map.Role(0)].gripValid);
+    }
+    g_handed.Start({});
     puts("PASS actual LocateTrackedHands and Motion: runtime velocity, no extra locates, per-hand/aim independence, fallback, recovery/jump/gap guards, exact accelerating trajectory at 40/45/72/90/120 Hz");
     printf("%u checks; mocked OpenXR boundary, no physical throw or FPS claim\n",checks);
 }

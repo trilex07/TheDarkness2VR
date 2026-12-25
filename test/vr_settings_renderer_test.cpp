@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "../src/vr_settings.h"
+#include "../src/txfg_runtime_state.h"
 static unsigned checks;
 #define CHECK(x) do{++checks;if(!(x)){std::printf("FAIL %d %s\n",__LINE__,#x);std::exit(1);}}while(0)
 static XrInstance g_xrInstance=(XrInstance)1;
@@ -24,6 +25,9 @@ static d2vr_settings::Panel g_vrSettings;
 static auto g_adaptiveFPSMode=d2vr_adaptive::Mode::Off;
 static int g_vrSettingsToggleKey=VK_INSERT;
 static void Log(const char*,...){}
+static int DlssEyeStateValue(){return 0;}
+struct Ctx11Lock {explicit Ctx11Lock(void*){}};
+static void* XrMultithread11(){return nullptr;}
 static XrResult acquireResult=XR_SUCCESS,waitResult=XR_SUCCESS,releaseResult=XR_SUCCESS;
 static XrResult destroyResult=XR_SUCCESS;
 static int failStep=0;
@@ -68,6 +72,7 @@ XRAPI_ATTR XrResult XRAPI_CALL xrReleaseSwapchainImage(XrSwapchain,const XrSwapc
     if(XR_SUCCEEDED(releaseResult))owned=ready=false;return releaseResult;
 }
 struct UploadSink {
+    void Flush(){}
     unsigned calls=0;uint64_t checksum=0;uint32_t firstPixel=0;
     void UpdateSubresource(ID3D11Texture2D*,UINT,const D3D11_BOX*,const void* pixels,UINT pitch,UINT){
         CHECK(owned&&ready);CHECK(pixels);CHECK(pitch==640*4);++calls;
@@ -76,7 +81,7 @@ struct UploadSink {
         for(unsigned i=0;i<640*360*4;++i)checksum=checksum*131+bytes[i];
     }
 } sink;
-static UploadSink* g_ctx11=&sink;
+static UploadSink* XrContext11(){return &sink;}
 static BOOL CheckedDelete(HGDIOBJ object){
     const auto result=DeleteObject(object);
     CHECK(result);
@@ -84,7 +89,11 @@ static BOOL CheckedDelete(HGDIOBJ object){
 }
 static BOOL CheckedDeleteDC(HDC dc){const auto result=DeleteDC(dc);CHECK(result);return result;}
 static std::vector<std::wstring> drawnText;
+struct DrawnBox {std::wstring text;int x,y,right,bottom;};
+static std::vector<DrawnBox> drawnBoxes;
 static BOOL CheckedTextOut(HDC dc,int x,int y,LPCWSTR text,int length){
+    SIZE size{};CHECK(GetTextExtentPoint32W(dc,text,length,&size));
+    drawnBoxes.push_back({{text,size_t(length)},x,y,x+int(size.cx),y+int(size.cy)});
     drawnText.emplace_back(text,length);return TextOutW(dc,x,y,text,length);
 }
 #define TextOutW CheckedTextOut
@@ -100,6 +109,15 @@ static void Reset(){
     acquiredCalls=waitCalls=releasedCalls=destroyCalls=createdCalls=0;sink={};
     g_adaptiveFPSMode=d2vr_adaptive::Mode::Off;
     CHECK(g_vrSettings.Toggle({{0,0,0,1},{0,1.6f,0}},(XrSpace)4));
+}
+static void SaveBitmap(const char* path){
+    FILE* preview=nullptr;CHECK(fopen_s(&preview,path,"wb")==0);
+    BITMAPFILEHEADER file{};file.bfType=0x4d42;file.bfOffBits=sizeof(file)+sizeof(BITMAPINFOHEADER);
+    file.bfSize=file.bfOffBits+640*360*4;
+    BITMAPINFOHEADER info{};info.biSize=sizeof(info);info.biWidth=640;info.biHeight=-360;
+    info.biPlanes=1;info.biBitCount=32;info.biCompression=BI_RGB;
+    CHECK(fwrite(&file,sizeof(file),1,preview)==1);CHECK(fwrite(&info,sizeof(info),1,preview)==1);
+    CHECK(fwrite(g_vrSettingsRenderer.pixels,640*360*4,1,preview)==1);CHECK(fclose(preview)==0);
 }
 int main(){
     // Warm up real font/text drawing before checking repeated allocation growth.
@@ -234,6 +252,42 @@ int main(){
         CHECK(has(polish?
             (enabled?L"[ ] Rzut mack\u0105: L1 + L3":L"[x] Rzut mack\u0105: L1 + L3"):
             (enabled?L"[ ] Tentacle throw: L1 + L3":L"[x] Tentacle throw: L1 + L3")));
+    }
+    // Left-handed mode and swapped sticks: both rows, hints that name the
+    // controls the player will use, and no label outside its row or the panel.
+    for(bool polish:{false,true})for(unsigned bits=0;bits<4;++bits) {
+        const bool lh=(bits&1)!=0,ss=(bits&2)!=0;
+        Reset();auto& o=g_vrSettings.Options();o.polishText=polish;o.page=2;o.leftHanded=lh;o.swapSticks=ss;
+        o.tentacleControllerGuide=o.tentacleButtonThrow=false;
+        o.headRelativeMovement=true;++o.revision; // longest left label
+        drawnText.clear();drawnBoxes.clear();CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
+        const auto has=[&](const std::wstring& text){return std::find(drawnText.begin(),drawnText.end(),text)!=drawnText.end();};
+        const std::wstring off=lh?L"R1":L"L1",gun=lh?L"L1":L"R1",click=ss?L"R3":L"L3";
+        CHECK(has((lh?L"[x] ":L"[ ] ")+std::wstring(polish?L"Tryb lewor\u0119czny":L"Left-handed mode")));
+        CHECK(has((ss?L"[x] ":L"[ ] ")+std::wstring(polish?L"Zamie\u0144 ga\u0142ki":L"Swap sticks")));
+        CHECK(has((polish?L"[ ] Rzut mack\u0105: ":L"[ ] Tentacle throw: ")+off+L" + "+click));
+        CHECK(has(polish?(lh?L"[ ] Celowanie mack\u0105 praw\u0105 r\u0119k\u0105":L"[ ] Celowanie mack\u0105 lew\u0105 r\u0119k\u0105"):
+            (lh?L"[ ] Right-hand tentacle aiming guide":L"[ ] Left-hand tentacle aiming guide")));
+        if(!polish) {
+            CHECK(has(off+L": grab and throw (where you look). "+gun+L" + swing: slash."));
+            CHECK(has(off+L" + "+(ss?L"left":L"right")+L" stick direction: D-pad (execution choice)."));
+            CHECK(has(gun+L" + face buttons: set in ini [Input] ComboR1*."));
+        } else {
+            CHECK(has(off+L": chwyt i rzut (tam gdzie patrzysz). "+gun+L" + machni\u0119cie: ci\u0119cie."));
+            CHECK(has(off+L" + "+(ss?L"lewa":L"prawa")+L" ga\u0142ka w kierunek: krzy\u017cak (wyb\u00f3r egzekucji)."));
+        }
+        using namespace d2vr_settings;
+        for(const auto& b:drawnBoxes) {
+            CHECK(b.right<=Width && b.bottom<=Height);
+            for(unsigned row=0;row<2;++row)if(b.y>=ControlRect(row).y && b.y<ControlRect(row).y+ControlRect(row).h) {
+                const auto half=HalfRect(ControlRect(row),b.x>=370);CHECK(b.right<=half.x+half.w);
+            }
+            if(b.y>=274 && b.text!=(polish?L"Zamknij":L"Close"))CHECK(b.right<=CloseRect.x || b.y+3>=CloseRect.y+CloseRect.h); // 3 px: font leading
+        }
+        for(size_t i=0;i<drawnBoxes.size();++i)for(size_t j=i+1;j<drawnBoxes.size();++j)
+            if(drawnBoxes[i].y>=274 && drawnBoxes[j].y>=274 && drawnBoxes[i].x<CloseRect.x && drawnBoxes[j].x<CloseRect.x)
+                CHECK(std::abs(drawnBoxes[i].y-drawnBoxes[j].y)>=16); // hints no longer overprint the status line
+        if(bits==0 || bits==3)SaveBitmap(polish?(bits?"controls-pl-left.bmp":"controls-pl.bmp"):(bits?"controls-en-left.bmp":"controls-en.bmp"));
     }
     // Repeated opens/stops must release GDI handles, without a GPU/runtime.
     for(unsigned i=0;i<30;++i){Reset();CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);}

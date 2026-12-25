@@ -111,9 +111,10 @@ static void AppendWheelQuads(const XrCompositionLayerBaseHeader** layers,uint32_
     AcquireSRWLockShared(&g_wheelDisplayLock); d=g_wheelDisplay; ReleaseSRWLockShared(&g_wheelDisplayLock);
     if((!d.visible[0] && !d.visible[1]) || d.space!=g_xrSpace || !g_wheelAtlas.Ensure()) return;
     if(g_wheelDrawn!=d.revision) {
+        const auto handMap=g_handed.Current();
         for(int h=0;h<2;++h) {
             auto t=g_wheelAtlas.Cell(h);
-            if(d.visible[h]) d2vr_wheel_raster::DrawWheel(t,d.wheel[h],h==0,g_wheelAtlas.scratch.data());
+            if(d.visible[h]) d2vr_wheel_raster::DrawWheel(t,d.wheel[h],handMap.Controller(unsigned(h))==d2vr_handed::LeftController,g_wheelAtlas.scratch.data());
             else d2vr_wheel_raster::Clear(t);
         }
         g_wheelDrawn=d.revision; ++g_wheelAtlas.revision;
@@ -135,12 +136,13 @@ static void AppendAmmoQuads(const XrCompositionLayerBaseHeader** layers,uint32_t
     if(!g_ammoHudEnabled || !g_inputContext || g_wheelGate.open) return;
     WeaponLoadoutSample s;
     if(!CopyWeaponLoadout(s)) return;
-    int ammo[2]{-3,-3},reserve[2]{-3,-3}; bool show[2]{}; // XR order: left, right
+    int ammo[2]{-3,-3},reserve[2]{-3,-3}; bool show[2]{}; // role order: off hand, weapon hand
+    const auto handMap=g_handed.Current();
     for(int native=0;native<2;++native) {
         const int slot=s.loadout.hand[native];
         if(slot!=d2vr_wheel::kSlotTwoHanded && !d2vr_wheel::IsOneHanded(slot)) continue;
         const int xr=native==0 ? 1 : 0;
-        show[xr]=g_handGripSpace[xr]!=XR_NULL_HANDLE; ammo[xr]=s.handAmmo[native];
+        show[xr]=g_handGripSpace[handMap.Controller(unsigned(xr))]!=XR_NULL_HANDLE; ammo[xr]=s.handAmmo[native];
         reserve[xr]=s.handReserve[native];
         // Low: a quarter of the largest magazine seen for this weapon type.
         const int max=s.maxAmmo[slot];
@@ -164,7 +166,7 @@ static void AppendAmmoQuads(const XrCompositionLayerBaseHeader** layers,uint32_t
     // hand, tilted ~35 degrees towards the eyes.
     XrPosef pose{}; pose.orientation={-.3007f,0,0,.9537f}; pose.position={0,.055f,.045f};
     for(int h=0;h<2 && layerCount<limit;++h) if(show[h]) {
-        g_ammoAtlas.Quad(quads[h],h,g_handGripSpace[h],pose,.08f);
+        g_ammoAtlas.Quad(quads[h],h,g_handGripSpace[handMap.Controller(unsigned(h))],pose,.08f);
         layers[layerCount++]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quads[h]);
     }
 }

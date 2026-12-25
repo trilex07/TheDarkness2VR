@@ -34,6 +34,7 @@
 #include "steamvr_refresh_native.h"
 #include "adaptive_fps.h"
 #include "app_half_rate.h"
+#include "vr_handedness.h"
 #include "vr_settings.h"
 #include "double_shake_reload.h"
 #include "vr_gameplay_options.h"
@@ -4411,7 +4412,14 @@ struct TrackedHand {
     float squeeze=0;
     d2vr_input::Motion motion;
 };
+// Indexed by ROLE, not by side: [1]=weapon hand (native right hand, slot 0 gun,
+// slash), [0]=off hand (native left hand, slot 1 gun, grab). g_handed says which
+// controller plays the role; OpenXR arrays above stay physical (0=L, 1=R).
 TrackedHand g_hands[2];
+static d2vr_handed::Switch g_handed;
+static const char* RoleSideName(int role) {
+    return g_handed.Current().Controller(unsigned(role))==d2vr_handed::RightController ? "right" : "left";
+}
 static d2vr_settings::Panel g_vrSettings;
 #include "vr_settings_config.inl"
 static d2vr_settings::ToggleAction g_vrSettingsToggle;
@@ -4816,16 +4824,18 @@ static void LocateTrackedHands() {
     const XrSpaceLocationFlags required = XR_SPACE_LOCATION_POSITION_VALID_BIT |
         XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT |
         XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT;
+    const auto handMap=g_handed.Current();
     for (int h=0; h<2; ++h) {
         TrackedHand& hand=g_hands[h];
+        const unsigned c=handMap.Controller(unsigned(h)); // role h is played by controller c
         hand.valid=hand.gripValid=hand.aimValid=false; hand.flags=0; hand.squeeze=0;
-        const XrPath path=h ? g_pathHandRight : g_pathHandLeft;
-        ReadFloat(g_actSqueeze[h],path,&hand.squeeze);
+        const XrPath path=c ? g_pathHandRight : g_pathHandLeft;
+        ReadFloat(g_actSqueeze[c],path,&hand.squeeze);
         XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO}; gi.subactionPath=path;
         XrActionStatePose gripState{XR_TYPE_ACTION_STATE_POSE}, aimState{XR_TYPE_ACTION_STATE_POSE};
-        gi.action=g_actGripPose[h];
+        gi.action=g_actGripPose[c];
         const bool gripActive=XR_SUCCEEDED(xrGetActionStatePose(g_xrSession,&gi,&gripState)) && gripState.isActive;
-        gi.action=g_actAimPose[h];
+        gi.action=g_actAimPose[c];
         const bool aimActive=XR_SUCCEEDED(xrGetActionStatePose(g_xrSession,&gi,&aimState)) && aimState.isActive;
         XrSpaceLocation grip{XR_TYPE_SPACE_LOCATION}, aim{XR_TYPE_SPACE_LOCATION};
         XrSpaceVelocity gripVelocity{XR_TYPE_SPACE_VELOCITY};
@@ -4833,10 +4843,10 @@ static void LocateTrackedHands() {
         // Each action owns its tracking result. A right slash needs grip
         // motion, not an aiming ray; native ray consumers still require both.
         hand.gripValid=gripActive && g_haveViews &&
-            XR_SUCCEEDED(xrLocateSpace(g_handGripSpace[h],g_xrSpace,g_trackedFrame.state.predictedDisplayTime,&grip)) &&
+            XR_SUCCEEDED(xrLocateSpace(g_handGripSpace[c],g_xrSpace,g_trackedFrame.state.predictedDisplayTime,&grip)) &&
             (grip.locationFlags & required)==required;
         hand.aimValid=aimActive && g_haveViews &&
-            XR_SUCCEEDED(xrLocateSpace(g_handAimSpace[h],g_xrSpace,g_trackedFrame.state.predictedDisplayTime,&aim)) &&
+            XR_SUCCEEDED(xrLocateSpace(g_handAimSpace[c],g_xrSpace,g_trackedFrame.state.predictedDisplayTime,&aim)) &&
             (aim.locationFlags & required)==required;
         hand.flags=grip.locationFlags & aim.locationFlags;
         hand.valid=hand.gripValid && hand.aimValid;
@@ -4851,11 +4861,12 @@ static void LocateTrackedHands() {
     }
     if ((g_trackedFrame.id%300)==0) {
         for (int h=0; h<2; ++h) {
+            const unsigned c=handMap.Controller(unsigned(h));
             XrInteractionProfileState profile{XR_TYPE_INTERACTION_PROFILE_STATE};
             char name[XR_MAX_PATH_LENGTH]="unavailable"; uint32_t length=0;
-            if (XR_SUCCEEDED(xrGetCurrentInteractionProfile(g_xrSession,h ? g_pathHandRight : g_pathHandLeft,&profile)) && profile.interactionProfile)
+            if (XR_SUCCEEDED(xrGetCurrentInteractionProfile(g_xrSession,c ? g_pathHandRight : g_pathHandLeft,&profile)) && profile.interactionProfile)
                 xrPathToString(g_xrInstance,profile.interactionProfile,sizeof(name),&length,name);
-            Log("[TrackedHand] %s valid=%d grip=%.2f profile=%s aim=(%.3f,%.3f,%.3f)",h ? "R":"L",
+            Log("[TrackedHand] %s valid=%d grip=%.2f profile=%s aim=(%.3f,%.3f,%.3f)",c ? "R":"L",
                 (int)g_hands[h].valid,g_hands[h].squeeze,name,g_hands[h].aim.position.x,
                 g_hands[h].aim.position.y,g_hands[h].aim.position.z);
         }
@@ -4970,7 +4981,11 @@ static void PublishAdaptiveTriggers(const XINPUT_GAMEPAD* gp, bool focused) {
     const BYTE analog[2] = {
         static_cast<BYTE>(gp ? gp->bLeftTrigger : 0),
         static_cast<BYTE>(gp ? gp->bRightTrigger : 0)};
+    // Everything below is per role; only the two device sinks (grip haptic and
+    // adaptive trigger) address the physical controller that plays the role.
+    const auto handMap=g_handed.Current();
     for (int hand = 0; hand < 2; ++hand) {
+        const unsigned controller=handMap.Controller(unsigned(hand));
         const bool connected=g_hands[hand].aimValid || g_hands[hand].gripValid;
         const bool active=gates.openXrFocused && gates.gameplayActive && connected;
         const bool nativeShots=(shotOwnedMask&(1u<<(1-hand)))!=0;
@@ -4980,12 +4995,12 @@ static void PublishAdaptiveTriggers(const XINPUT_GAMEPAD* gp, bool focused) {
         else if(newShot)shotAt[hand]=now;
         if (loggedKind[hand] != static_cast<unsigned char>(kinds[hand])) {
             loggedKind[hand] = static_cast<unsigned char>(kinds[hand]);
-            Log("[PSVR2] %s firearm=%s", hand ? "right" : "left", firearmName(kinds[hand]));
+            Log("[PSVR2] %s firearm=%s", controller ? "right" : "left", firearmName(kinds[hand]));
         }
         if (loggedCue[hand] != static_cast<unsigned char>(cues[hand])) {
             loggedCue[hand] = static_cast<unsigned char>(cues[hand]);
             if (cues[hand] != d2vr::psvr2::TentacleCue::None)
-                Log("[PSVR2] %s tentacle=%s", hand ? "right" : "left",
+                Log("[PSVR2] %s tentacle=%s", controller ? "right" : "left",
                     tentacleCueName(cues[hand]));
         }
         const bool pulled = active && analog[hand] >= 64;
@@ -5017,9 +5032,9 @@ static void PublishAdaptiveTriggers(const XINPUT_GAMEPAD* gp, bool focused) {
             | static_cast<unsigned char>(cues[hand]) | ((damage ? damageUntil : 0)<<40);
         const bool continuous=(shakeRumble>0.05f) || (!nativeShots && pulled &&
             (kinds[hand]==Firearm::Automatic || kinds[hand]==Firearm::Smg || kinds[hand]==Firearm::Rifle));
-        ApplyGripHaptic(hand, active ? haptic : GripHaptic{},identity,continuous);
+        ApplyGripHaptic(int(controller), active ? haptic : GripHaptic{},identity,continuous);
         if (!triggerClient) continue;
-        const auto which = hand ? TriggerHand::Right : TriggerHand::Left;
+        const auto which = controller ? TriggerHand::Right : TriggerHand::Left;
         if(!active){Submit(offCommand(which,menu?TriggerOffReason::Menu:TriggerOffReason::Unfocused));continue;}
         if (gates.openXrFocused && gates.gameplayActive
             && noteFirearmChange(latch[hand], kinds[hand])) {
@@ -5179,8 +5194,19 @@ bool SyncOpenXRGamepad(XINPUT_STATE* out) {
     }
 
     float lx = 0, ly = 0, rx = 0, ry = 0, lt = 0, rt = 0;
-    const bool haveL = ReadVec2(g_actLeftStick, g_pathHandLeft, &lx, &ly);
-    const bool haveR = ReadVec2(g_actRightStick, g_pathHandRight, &rx, &ry);
+    // Physical controllers enter the native pad only here: from this point L/R
+    // in a name means the native pad side (LT = off-hand gun/ADS, RT = weapon
+    // hand, left stick = movement, right stick = turning).
+    const auto handMap=g_handed.Current();
+    const XrPath handPath[2]={g_pathHandLeft,g_pathHandRight};
+    const XrAction stickAction[2]={g_actLeftStick,g_actRightStick},stickClick[2]={g_actStickL,g_actStickR};
+    const XrAction triggerAction[2]={g_actLeftTrig,g_actRightTrig};
+    const XrAction lowerFace[2]={g_actX,g_actA},upperFace[2]={g_actY,g_actB};
+    const unsigned moveSide=handMap.MoveStick(),turnSide=handMap.TurnStick();
+    const unsigned offSide=handMap.Controller(d2vr_handed::OffHand),weaponSide=handMap.Controller(d2vr_handed::WeaponHand);
+    const unsigned abSide=handMap.FaceAB(),xySide=handMap.FaceXY();
+    const bool haveL = ReadVec2(stickAction[moveSide], handPath[moveSide], &lx, &ly);
+    const bool haveR = ReadVec2(stickAction[turnSide], handPath[turnSide], &rx, &ry);
 #ifdef D2VR_MATCHED_CAPTURE
     // A deliberate stick movement hands the native menu back to the gamepad.
     // Keep that choice across submenus so a stationary ray cannot steal focus.
@@ -5190,8 +5216,8 @@ bool SyncOpenXRGamepad(XINPUT_STATE* out) {
         g_nativeMenuPadActive.store(true,std::memory_order_relaxed);
     }
 #endif
-    ReadFloat(g_actLeftTrig, g_pathHandLeft, &lt);
-    ReadFloat(g_actRightTrig, g_pathHandRight, &rt);
+    ReadFloat(triggerAction[offSide], handPath[offSide], &lt);
+    ReadFloat(triggerAction[weaponSide], handPath[weaponSide], &rt);
 
     XINPUT_GAMEPAD gp{};
     gp.sThumbLX = StickShort(lx);
@@ -5201,8 +5227,9 @@ bool SyncOpenXRGamepad(XINPUT_STATE* out) {
     gp.bLeftTrigger = static_cast<BYTE>(lt * 255.f);
     gp.bRightTrigger = static_cast<BYTE>(rt * 255.f);
     LocateTrackedHands(); // current grip sample also owns the triangle modifier
-    const bool physicalA=ReadBool(g_actA,g_pathHandRight);
+    const bool physicalA=ReadBool(lowerFace[abSide],handPath[abSide]);
     // Chords (owner request 2026-12-08):
+    //  (default hands; both chords follow the off hand / weapon hand roles)
     //  L1 (left grip) + right stick direction -> D-pad in that direction
     //  (execution choice); the stick does not turn/jump/crouch meanwhile.
     //  R1 (right grip) + Circle/Cross/Square/Triangle -> ComboR1* pad buttons
@@ -5221,8 +5248,8 @@ bool SyncOpenXRGamepad(XINPUT_STATE* out) {
             }
             if(sx*sx+sy*sy>.04f) {gp.sThumbRX=0;gp.sThumbRY=0;rx=0;ry=0;}
         } else if(g_in3DGameplayMode && rightGrip) {
-            const bool circleRaw=ReadBool(g_actB,g_pathHandRight),squareRaw=ReadBool(g_actX,g_pathHandLeft),
-                triangleRaw=ReadBool(g_actY,g_pathHandLeft);
+            const bool circleRaw=ReadBool(upperFace[abSide],handPath[abSide]),squareRaw=ReadBool(lowerFace[xySide],handPath[xySide]),
+                triangleRaw=ReadBool(upperFace[xySide],handPath[xySide]);
             const char* key=circleRaw?"ComboR1Circle":physicalA?"ComboR1Cross":squareRaw?"ComboR1Square":triangleRaw?"ComboR1Triangle":nullptr;
             if(key) {
                 bits=ReadPadSetting(key,"OFF",0);combo=key;
@@ -5245,16 +5272,17 @@ bool SyncOpenXRGamepad(XINPUT_STATE* out) {
     }
     priorPhysicalA=physicalA;
     bool circleActive=false;
-    const bool circleDown=ReadBool(g_actB,g_pathHandRight,&circleActive) && !comboCircle;
+    const bool circleDown=ReadBool(upperFace[abSide],handPath[abSide],&circleActive) && !comboCircle;
     if(circleDown)gp.wButtons|=XINPUT_GAMEPAD_B; // settings owns raw back before gameplay routing
-    if (ReadBool(g_actX, g_pathHandLeft) && !comboSquare)  gp.wButtons |= XINPUT_GAMEPAD_X;
+    if (ReadBool(lowerFace[xySide], handPath[xySide]) && !comboSquare)  gp.wButtons |= XINPUT_GAMEPAD_X;
     bool triangleActive=false;
-    const bool triangleDown=ReadBool(g_actY,g_pathHandLeft,&triangleActive) && !comboTriangle;
+    const bool triangleDown=ReadBool(upperFace[xySide],handPath[xySide],&triangleActive) && !comboTriangle;
+    // System buttons stay where the controller has them (left only on Touch).
     const bool menuDown=ReadBool(g_actMenu,g_pathHandLeft);
     const bool viewDown=ReadBool(g_actView,g_pathHandLeft);
     bool leftActive=false,rightActive=false;
-    const bool l3=ReadBool(g_actStickL,g_pathHandLeft,&leftActive);
-    const bool r3=ReadBool(g_actStickR,g_pathHandRight,&rightActive);
+    const bool l3=ReadBool(stickClick[moveSide],handPath[moveSide],&leftActive);
+    const bool r3=ReadBool(stickClick[turnSide],handPath[turnSide],&rightActive);
     // Menu input ownership is decided before triangle/recenter/gesture actions.
     // In particular resetting gestures must not re-fire a held L3+R3 chord.
     const bool focused=g_xrSessionState==XR_SESSION_STATE_FOCUSED;
@@ -5272,6 +5300,16 @@ bool SyncOpenXRGamepad(XINPUT_STATE* out) {
         HeadCenterPose(g_eyePose[0],g_eyePose[1]),g_xrSpace);
     ApplyVrSettingsAction(g_vrSettings.InputSettings(settingsAim));
     const bool rawButtons=gp.wButtons || triangleDown || menuDown || viewDown || l3 || r3;
+    // A new hand/stick map starts only from released controls, so no held input
+    // can end on the other native hand. Works with the panel open as well.
+    if(g_handed.Commit(focused && d2vr_settings::Neutral(g_hands[0].aimValid && g_hands[1].aimValid,
+        rawButtons?1u:0u,lt,rt,lx,ly,rx,ry,g_hands[0].squeeze,g_hands[1].squeeze))) {
+        const auto active=g_handed.Current();
+        Log("[Handedness] active: weapon hand=%s controller, movement=%s stick",active.leftHanded?"left":"right",
+            active.swapSticks?"right":"left");
+        g_vrSettings.OwnInput(true);
+        ResetWeaponWheelInput();ResetPoseInput();out->Gamepad={};return true;
+    }
     if(g_vrSettings.OwnInput(d2vr_settings::Neutral(g_hands[1].aimValid,
         rawButtons?1u:0u,lt,rt,lx,ly,rx,ry,g_hands[0].squeeze,g_hands[1].squeeze))) {
         ResetWeaponWheelInput();ResetPoseInput();out->Gamepad={};return true;
@@ -5377,7 +5415,8 @@ bool SyncOpenXRGamepad(XINPUT_STATE* out) {
     // squeeze for tentacles, so in a verified menu L1/R1 grips pass through as LB/RB.
     const bool menuShoulderPassthrough=g_imagePreservingInput && MenuConfirmActive();
     const WORD menuShoulders=menuShoulderPassthrough ?
-        WORD(gp.wButtons & (XINPUT_GAMEPAD_LEFT_SHOULDER|XINPUT_GAMEPAD_RIGHT_SHOULDER)) : 0;
+        d2vr_handed::MenuShoulders(g_handed.Current(),WORD(gp.wButtons),
+            WORD(XINPUT_GAMEPAD_LEFT_SHOULDER),WORD(XINPUT_GAMEPAD_RIGHT_SHOULDER)) : WORD(0);
     static bool loggedMenuShoulders=false;
     if(menuShoulderPassthrough!=loggedMenuShoulders) {
         loggedMenuShoulders=menuShoulderPassthrough;
@@ -5527,8 +5566,10 @@ static WORD GestureButtons(const XINPUT_GAMEPAD& gp) {
     const XrViewStateFlags trackedHead=XR_VIEW_STATE_POSITION_TRACKED_BIT | XR_VIEW_STATE_ORIENTATION_TRACKED_BIT;
     const bool enabled=g_haveViews && (g_trackedFrame.flags & trackedHead)==trackedHead &&
         g_in3DGameplayMode && NativeJackieInputAllowed() && !NativeActionMovies() && !(gp.wButtons & XINPUT_GAMEPAD_START) && !protectedPaused;
+    const auto handMap=g_handed.Current();
     for(int h=0;h<2;++h) {
         const auto& hand=g_hands[h];
+        const float side=handMap.Side(unsigned(h)); // body side: +1 right, -1 left
         const auto& p=hand.grip.position;
         const XrVector3f delta=RotVec({-head.orientation.x,-head.orientation.y,-head.orientation.z,head.orientation.w},
             p.x-head.position.x,p.y-head.position.y,p.z-head.position.z);
@@ -5539,7 +5580,7 @@ static WORD GestureButtons(const XINPUT_GAMEPAD& gp) {
             if(!h)objectiveUntil=0;
         }
         if (!h) {
-            const float distance=d2vr_input::Length({delta.x+.18f,delta.y+.02f,delta.z+.08f});
+            const float distance=d2vr_input::Length({delta.x-side*.18f,delta.y+.02f,delta.z+.08f});
             if (objective.Update(safe,distance,time,.16f,.24f,.25)) {
                 Log("[Gesture] ShowObjective detected; bridge=%d",(int)gestureBridge);
                 if(gestureBridge) objectiveUntil=now+120;
@@ -5550,9 +5591,9 @@ static WORD GestureButtons(const XINPUT_GAMEPAD& gp) {
         const float yaw=ComputeHorizontalYaw(head.orientation);
         const XrVector3f hipDelta=RotVec({0,-std::sin(yaw*.5f),0,std::cos(yaw*.5f)},
             p.x-head.position.x,p.y-head.position.y,p.z-head.position.z);
-        const float distance=d2vr_input::Length({hipDelta.x-(h ? .23f:-.23f),hipDelta.y+1.05f,hipDelta.z});
+        const float distance=d2vr_input::Length({hipDelta.x-side*.23f,hipDelta.y+1.05f,hipDelta.z});
         if(reload[h].Update(safe,distance,time,.20f,.30f,.20)) {
-            Log("[Gesture] Reload%s detected; bridge=%d (gamepad reload is shared)",h ? "Right":"Left",(int)gestureBridge);
+            Log("[Gesture] Reload%s detected; bridge=%d (gamepad reload is shared)",side>0 ? "Right":"Left",(int)gestureBridge);
             if(gestureBridge) {
                 if(protectedActions)g_gestures.reloadUntilByHand[h]=now+120;
                 else reloadUntil=now+120;
@@ -5561,7 +5602,7 @@ static WORD GestureButtons(const XINPUT_GAMEPAD& gp) {
         if(DoubleShakeReloadGesture(h,enabled,gp,time)) {
             // Reuse the existing hand-tagged reload/haptic pulse, not a new native call.
             g_gestures.doubleShakeUntilByHand[h]=now+120;
-            Log("[DoubleShakeReload] hand=%s -> stock X pulse120ms",h?"right":"left");
+            Log("[DoubleShakeReload] hand=%s -> stock X pulse120ms",RoleSideName(h));
         }
     }
     if(protectedActions) {

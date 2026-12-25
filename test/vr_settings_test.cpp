@@ -85,12 +85,15 @@ int main(){
     CHECK(click(80,227)==Action::Supersample);
     CHECK(click(300,85)==Action::None);CHECK(settings.Options().page==1);
     CHECK(click(80,135)==Action::Voice);CHECK(click(80,181)==Action::Text);
-    CHECK(click(500,85)==Action::None);CHECK(settings.Options().page==2);
+    CHECK(click(400,85)==Action::None);CHECK(settings.Options().page==2);
     CHECK(!settings.Options().headRelativeMovement&&!settings.Options().weaponLaser);
-    CHECK(click(500,85)==Action::None);CHECK(settings.Options().page==2);
+    CHECK(click(400,85)==Action::None);CHECK(settings.Options().page==2);
     CHECK(click(80,135)==Action::HeadRelativeMovement);
     CHECK(click(80,163)==Action::WeaponLaser);
-    CHECK(click(80,195)==Action::CinemaMode);
+    CHECK(click(380,135)==Action::SwapSticks);CHECK(click(600,135)==Action::SwapSticks);
+    CHECK(click(380,163)==Action::LeftHanded);CHECK(click(600,163)==Action::LeftHanded);
+    CHECK(click(360,135)==Action::HeadRelativeMovement);CHECK(click(360,163)==Action::WeaponLaser);
+    CHECK(click(80,195)==Action::CinemaMode);CHECK(click(600,195)==Action::CinemaMode);
     CHECK(click(80,227)==Action::TentacleControllerGuide);
     CHECK(click(80,259)==Action::TentacleButtonThrow);
     CHECK(click(550,275)==Action::None);

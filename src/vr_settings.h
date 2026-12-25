@@ -33,7 +33,8 @@ inline bool Neutral(bool tracked,uint16_t buttons,float lt,float rt,float lx,flo
 }
 enum class Action {None,NisToggle,NisLess,NisMore,Supersample,Voice,Text,HeadRelativeMovement,WeaponLaser,CinemaMode,
     TentacleControllerGuide,TentacleButtonThrow,
-    TxrfgFrameGen,TxrfgCrossGpu,DlssToggle,DlssPreset,DlssJitter,TxrfgRestore};
+    TxrfgFrameGen,TxrfgCrossGpu,DlssToggle,DlssPreset,DlssJitter,TxrfgRestore,
+    LeftHanded,SwapSticks};
 inline bool SupersampleFits(unsigned width,unsigned height,unsigned percent) {
     const uint64_t w=uint64_t(width)*percent/100,h=uint64_t(height)*percent/100;
     return w>0 && h>0 && w<=4096 && h<=4096 && w*h<=16000000;
@@ -47,6 +48,7 @@ struct Preferences {
     bool nis=true,polishVoice=false,polishText=false,pending=false,failed=false;
     bool headRelativeMovement=false;
     bool tentacleControllerGuide=false,tentacleButtonThrow=false;
+    bool leftHanded=false,swapSticks=false;
     bool dlssEnabled=false,dlssHighPreset=true,dlssJitter=true;
     unsigned weaponLaser=0; // 0 Off, 1 Laser, 2 Dot; legacy WeaponLaser INI is fallback only
     uint64_t revision=1;
@@ -55,6 +57,8 @@ inline Rect TabRect(unsigned i){return {24+int(i)*150,66,144,42};}
 inline Rect SettingRect(unsigned i){return {24,120+int(i)*46,592,40};}
 inline Rect OptSettingRect(unsigned i){return {24,116+int(i)*38,592,34};}
 inline Rect ControlRect(unsigned i){return {24,116+int(i)*32,592,30};}
+// The first two control rows hold two settings each; the right part is narrower.
+inline Rect HalfRect(const Rect& r,bool right){return {right?r.x+348:r.x,r.y,right?r.w-348:340,r.h};}
 class Panel {
     d2vr_menu::Capture capture_;
     d2vr_menu::Navigation navigation_;
@@ -171,6 +175,8 @@ public:
             if(SettingRect(0).Contains(hit.x,hit.y))return Action::Voice;
             if(SettingRect(1).Contains(hit.x,hit.y))return Action::Text;
         } else if(preferences_.page==2) {
+            if(HalfRect(ControlRect(0),true).Contains(hit.x,hit.y))return Action::SwapSticks;
+            if(HalfRect(ControlRect(1),true).Contains(hit.x,hit.y))return Action::LeftHanded;
             constexpr Action controls[]={Action::HeadRelativeMovement,Action::WeaponLaser,
                 Action::CinemaMode,Action::TentacleControllerGuide,Action::TentacleButtonThrow};
             for(unsigned i=0;i<sizeof(controls)/sizeof(controls[0]);++i)

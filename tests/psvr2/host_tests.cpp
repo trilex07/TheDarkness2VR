@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "../../src/vr_input.h"
+#include "../../src/vr_handedness.h"
 #include "../../src/psvr2/HapticDelivery.h"
 #include "../../src/psvr2/ShotEvents.h"
 using namespace d2vr::psvr2;
@@ -51,6 +52,7 @@ static struct{bool paused=false;}g_protectedLeftTentacle,g_protectedRightTentacl
 static struct{bool open=false;bool Open()const{return open;}}g_vrSettings;
 static struct{bool aimValid=true,gripValid=true;struct{d2vr_input::Vec3 velocity{};}motion;}g_hands[2];
 static d2vr_input::Tentacles g_tentacles;
+static d2vr_handed::Switch g_handed;
 static struct{ULONGLONG reloadUntil=0,reloadUntilByHand[2]{},doubleShakeUntilByHand[2]{};bool grabbed=false;}g_gestures;
 struct NativeGameplaySample{unsigned char firearm[2]{1,1},demonHold=0,shotOwnedMask=3;};
 static NativeGameplaySample sample;
@@ -132,5 +134,23 @@ int main(){
     CHECK(applies[1]==charge && g_gripHapticOn[1] && stops[1]==beforeChargeStop);
     clockMs+=19;PublishAdaptiveTriggers(&pad,true);
     CHECK(!g_gripHapticOn[1] && stops[1]==beforeChargeStop);
+    // Left-handed play: the weapon-hand shot (role 1, native slot 0) kicks the
+    // LEFT controller and its trigger; the off-hand grab goes to the right one.
+    clockMs+=200;damageUntil=0;g_cameraEventRumble=false;pad={};
+    sample=NativeGameplaySample{};PublishAdaptiveTriggers(&pad,true);clockMs+=200;PublishAdaptiveTriggers(&pad,true);
+    d2vr_handed::HandMap left;left.leftHanded=true;g_handed.Start(left);StopGripHaptics();
+    PublishAdaptiveTriggers(&pad,true);
+    const auto lefty0=applies[0],lefty1=applies[1];
+    noteShot(1);PublishAdaptiveTriggers(&pad,true);
+    CHECK(applies[0]==lefty0+1 && applies[1]==lefty1);
+    clockMs+=200;PublishAdaptiveTriggers(&pad,true);
+    noteShot(0);PublishAdaptiveTriggers(&pad,true);
+    CHECK(applies[0]==lefty0+1 && applies[1]==lefty1+1);
+    clockMs+=200;PublishAdaptiveTriggers(&pad,true);
+    g_hands[1].aimValid=g_hands[1].gripValid=false;PublishAdaptiveTriggers(&pad,true); // weapon hand lost
+    CHECK(commands[0].effect==TriggerEffect::Off && commands[1].effect!=TriggerEffect::Off);
+    g_hands[1].aimValid=g_hands[1].gripValid=true;
+    pad.wButtons=XINPUT_GAMEPAD_RIGHT_SHOULDER;const auto slash0=applies[0],slash1=applies[1];
+    PublishAdaptiveTriggers(&pad,true);CHECK(applies[0]==slash0+1 && applies[1]==slash1);
     printf("PASS actual haptic host: %u checks; independent shots, dedupe, pause, focus, disconnect, settings, disable, retry\n",checks);
 }

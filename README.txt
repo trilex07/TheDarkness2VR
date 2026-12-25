@@ -20,6 +20,18 @@ VR settings (menu glowne oraz pauza)
   Nie usuwaj folderu VRSettings: zawiera obie wersje i kopie transakcji.
   Ustawienia sa zapisywane w [VRSettings] aktywnego Darkness2VR.ini.
 
+Tryb leworeczny i zamiana galek (VR settings, Sterowanie)
+--------------------------------------------------------
+  "Tryb leworeczny" przenosi do lewego kontrolera: glowna bron i jej strzal
+  (lewy spust), ciecie macka (L1 + machniecie), przyciski A/B, laser broni
+  i menu. Prawy kontroler dostaje chwyt i rzut macka (R1), druga bron,
+  celowanie/ADS (prawy spust), X/Y oraz podtrzymanie broni dwurecznej.
+  "Zamien galki" osobno: ruch na prawej galce, obrot i kolo broni na lewej.
+  Obie opcje sa domyslnie wylaczone i dzialaja od razu po puszczeniu
+  przyciskow. Przycisk menu zostaje na lewym kontrolerze, L3+R3 bez zmian.
+  Opisy w tym pliku podaja uklad praworeczny. Bron i dlonie to oryginalne
+  modele (nie lustrzane): bron w lewym kontrolerze trzyma prawa dlon.
+
 Cele misji (prawy kontroler VR)
 ------------------------------
   Przytrzymaj kolko (prawy gorny przycisk) przez 1 sekunde, aby pokazac
@@ -85,6 +97,17 @@ Install:
 Log:
 ----
   %LOCALAPPDATA%\Darkness2VR\d3d9.log
+
+Left-handed mode and swapped sticks (VR settings, Controls): two switches, both
+off by default, saved as [VRSettings] LeftHanded and SwapSticks. Left-handed mode
+puts the main gun, its trigger, the slash (L1 + swing), A/B, the weapon laser and
+the menu pointer on the left controller; the grabbing tentacle (R1), second gun,
+aim/ADS trigger, X/Y and the two-handed support grip go to the right one. Swap
+sticks moves walking to the right stick and turning plus the weapon wheel to the
+left. Changes apply as soon as all controls are released. The menu button stays
+on the left controller. Hand and gun models are the original ones, not mirrored,
+so a right-hand model holds the gun at the left controller. The rest of this file
+describes the default right-handed layout.
 
 Mission guidance: hold the upper button on the right controller (Circle) for
 one second to show the objective text. The screen-space destination marker is
