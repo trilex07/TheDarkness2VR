@@ -30,6 +30,7 @@
 #define XR_USE_GRAPHICS_API_D3D11
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
+#include "xr_start_retry.h"
 #include "xr_display_refresh.h"
 #include "steamvr_refresh_native.h"
 #include "adaptive_fps.h"
@@ -1900,7 +1901,6 @@ static void BeginTrackedFrame();
 #include "command_history.h"
 #endif
 int g_frames = 0;
-volatile LONG g_xrInitTried = 0;
 
 XrPosef g_renderEyePose[2]{};
 XrFovf g_renderEyeFov[2]{};
@@ -6065,6 +6065,19 @@ void TryInstallXInputHook() {
 }
 
 // ---------------------------------------------------------------- OpenXR Setup
+static xr_start::Retry g_xrStart;
+static xr_start::Selection g_xrRuntimeSelection;
+// Only "no instance" and "no headset" are tried again. The rest of InitXR runs at most once.
+static bool XrStartFailed(bool instanceCreated, bool systemChoice, XrResult result) {
+    if (g_xrInstance != XR_NULL_HANDLE) { xrDestroyInstance(g_xrInstance); g_xrInstance = XR_NULL_HANDLE; }
+    g_xrSystem = XR_NULL_SYSTEM_ID;
+    g_xrStart.Failed(instanceCreated, systemChoice, GetTickCount64());
+    const unsigned n = g_xrStart.Attempts();
+    if (n <= 5 || n % 10 == 0 || !g_xrStart.Pending())
+        Log("[XRStart] attempt %u: %s (%d). %s", n, instanceCreated ? "runtime found, no headset yet" : "no OpenXR instance",
+            (int)result, g_xrStart.Pending() ? "Trying again" : "Giving up, restart the game with the headset connected");
+    return false;
+}
 bool InitXR() {
     // Explicit unattended-lab opt-in. Steam does not forward the invoking
     // shell's environment to a game launched by an already-running client.
@@ -6090,6 +6103,8 @@ bool InitXR() {
 #ifdef D2VR_MATCHED_CAPTURE
     if(g_imagePreservingPresent && (!g_nativeImageGuard.enabled || !g_imagePresent.Ready() || !g_imagePresent.InPresentation())) return false;
 #endif
+    const std::wstring runtimeManifest = g_xrRuntimeSelection.Apply(g_xrStart, g_xrStart.Attempts() ? xr_start::OtherRuntimes() : std::vector<xr_start::Runtime>{});
+    if (!runtimeManifest.empty()) Log("[XRStart] trying another registered runtime: %ls", runtimeManifest.c_str());
     const bool refreshAdvertised=g_displayRefresh.Discover(&xrEnumerateInstanceExtensionProperties);
     bool win32ClockAdvertised = false;
     {
@@ -6129,16 +6144,14 @@ bool InitXR() {
         if(XR_SUCCEEDED(r))break;
     }
     if (XR_FAILED(r)) {
-        Log("xrCreateInstance failed (%d) â€” connect headset / OpenXR runtime first", (int)r);
-        return false;
+        return XrStartFailed(false, runtimeManifest.empty(), r);
     }
 
     XrSystemGetInfo sgi{ XR_TYPE_SYSTEM_GET_INFO };
     sgi.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
-    if (XR_FAILED(xrGetSystem(g_xrInstance, &sgi, &g_xrSystem))) {
-        Log("xrGetSystem failed â€” no HMD");
-        return false;
-    }
+    r = xrGetSystem(g_xrInstance, &sgi, &g_xrSystem);
+    if (XR_FAILED(r)) return XrStartFailed(true, runtimeManifest.empty(), r);
+    g_xrStart.Finish();
 
     PFN_xrGetD3D11GraphicsRequirementsKHR pfn = nullptr;
     xrGetInstanceProcAddr(g_xrInstance, "xrGetD3D11GraphicsRequirementsKHR",
@@ -8423,7 +8436,14 @@ static void VrFrameBody(IDirect3DDevice9* dev, const char* caller) {
         Log("VrFrame called by %s (frameId=%ld tid=%lu)", caller, id, g_renderThreadId);
     }
 
-    if (!g_disableOpenXR && InterlockedCompareExchange(&g_xrInitTried, 1, 0) == 0) InitXR();
+    if (!g_disableOpenXR && g_xrStart.Due(GetTickCount64())) {
+        InitXR();
+        // A refusal that is not about the headset (lab manifest, capture guard) stays final, as before.
+        const unsigned attempts = g_xrStart.Attempts();
+        static unsigned seenAttempts = 0;
+        if (attempts == seenAttempts) g_xrStart.Finish();
+        seenAttempts = attempts;
+    }
 
     // True stereo: build the eye pair from the recorded frame stream BEFORE submitting.
     // Runs once per frame thanks to the g_submittedFrameId dedupe above.
