@@ -67,9 +67,10 @@ inline bool EndsWith(std::wstring text, const wchar_t* tail) {
     return text.size() >= size && !_wcsicmp(text.c_str() + text.size() - size, tail);
 }
 // The process that must run for this runtime to have a headset, or null if unknown.
+// OVRServer_x64.exe is a background service that runs without a headset, the Dash does not.
 inline const wchar_t* HeadsetProcess(const std::wstring& manifest) {
     if (EndsWith(manifest, L"steamxr_win32.json")) return L"vrserver.exe";
-    if (EndsWith(manifest, L"oculus_openxr_32.json")) return L"OVRServer_x64.exe";
+    if (EndsWith(manifest, L"oculus_openxr_32.json")) return L"OculusDash.exe";
     if (EndsWith(manifest, L"virtualdesktop-openxr-32.json")) return L"VirtualDesktop.Server.exe";
     return nullptr;
 }
