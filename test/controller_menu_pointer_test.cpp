@@ -11,6 +11,9 @@ static unsigned checks;
 #define CHECK(x) do{++checks;if(!(x)){std::printf("FAIL %d %s\n",__LINE__,#x);std::exit(1);}}while(0)
 static bool ready=false,nativeMenu=true,g_in3DGameplayMode=false,g_inputContext=false;
 static LONG g_nativeRegionManager=0;
+namespace d2vr_action_movies {enum Bits:unsigned {Pause=1};}
+static unsigned NativeVrMenuFlags(){return 0;}
+static unsigned NativeActionMovies(){return 0;}
 static bool ControllerMenuConfirmReady(){return ready;}
 static bool MenuConfirmActive(){return nativeMenu;}
 static void Log(const char*,...){}

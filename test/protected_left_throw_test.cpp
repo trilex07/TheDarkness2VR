@@ -47,6 +47,10 @@ static bool cinemaScene=false;
 static bool CinemaSceneThisFrame(){return cinemaScene;}
 static bool g_gazeThrow=false;static float g_gazeThrowAssist=.85f;
 static bool testGaze=false;
+// Head aim off: this fixture checks the controller aim path.
+static bool g_throwHeadAim=false;
+static XrPosef g_eyePose[2]={{{0,0,0,1},{}},{{0,0,0,1},{}}};
+static XrPosef HeadCenterPose(const XrPosef& a,const XrPosef&){return a;}
 static bool TentacleGazeWorldRay(XrVector3f& o,XrVector3f& d){o={};d={0,0,-1};return testGaze;}
 static NativeGameplaySample g_nativeGameplay;
 static auto& gameplay=g_nativeGameplay;

@@ -47,6 +47,8 @@ static void Actual(uint32_t layerCount,bool shouldRender){
     XrCompositionLayerQuad settingsLaser{XR_TYPE_COMPOSITION_LAYER_QUAD};
     XrFrameState fs{XR_TYPE_FRAME_STATE};fs.predictedDisplayTime=123;fs.shouldRender=shouldRender;
     const bool havePixels=true;
+    struct Multithread {void Leave(){}};
+    struct {Multithread* mt=nullptr;} submitCtxGuard;
 #include "actual_vr_settings_submission.inl"
 }
 int main(){
