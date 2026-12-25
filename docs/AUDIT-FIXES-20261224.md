@@ -18,8 +18,8 @@ The rules in the project guide still apply: one behavioural change per build, de
 
 | ID | Priority | Status | Problem |
 |---|---|---|---|
-| D2-01 | P1 | READY | A repeated frame overwrote the kept layers with an empty projection |
-| D2-02 | P1 | READY | Frame generation stayed off after STOPPING then READY |
+| D2-01 | P1 | DONE | A repeated frame overwrote the kept layers with an empty projection |
+| D2-02 | P1 | DONE | Frame generation stayed off after STOPPING then READY |
 | D2-03 | P1 | OPEN | Instance loss only stops helper modules; VR is not recreated |
 | D2-04 | P2 | OPEN | build.ps1 succeeds without TXRFG and has a machine-specific fallback path |
 | D2-05 | P2 | HYPOTHESIS | The ring writer takes the first free slot and may overwrite one the GPU still reads |
@@ -33,7 +33,7 @@ P1: the player loses VR or a feature until a restart. P2: stutter, possible cras
 
 ### D2-01: A repeated frame overwrote the kept layers with an empty projection
 
-P1, READY
+P1, DONE in 1140a905. MSVC x86 build with -DiagnosticCapture and the presenter test pass.
 
 ```text
 src/d3d9.cpp:7769  if (XR_SUCCEEDED(endR) && layerCount > 0) {
@@ -45,7 +45,7 @@ src/d3d9.cpp:7769  if (XR_SUCCEEDED(endR) && layerCount > 0) {
 
 ### D2-02: Frame generation stayed off after STOPPING then READY
 
-P1, READY
+P1, DONE in e89e7e5b. MSVC x86, pinned TXRFG: the restart case fails on the old header and passes on this one.
 
 ```text
 src/txfg_xr_runtime.h:400  void Close() noexcept {
