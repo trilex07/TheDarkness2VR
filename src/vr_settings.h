@@ -1,4 +1,5 @@
 #pragma once
+#include "vest_signal.h"
 #include "vr_menu_pointer.h"
 #include "adaptive_fps.h"
 
@@ -11,6 +12,7 @@ struct Rect {
     bool Contains(int px,int py)const{return px>=x && py>=y && px<x+w && py<y+h;}
 };
 inline Rect ModeRect(unsigned i){return {32+int(i)*192,144,176,56};}
+constexpr Rect VestRect{366,10,250,44};
 constexpr Rect CloseRect{480,276,128,48};
 // Reacquisition must see release before accepting a new toggle edge.
 class ToggleAction {
@@ -175,6 +177,7 @@ public:
         if(!InputPointer(aim))return Action::None;
         if(entry_){Toggle(entryHead_,surface_.space);return Action::None;}
         const auto hit=pointer_.hit;
+        if(VestRect.Contains(hit.x,hit.y)){trilex_vest::cycle();++preferences_.revision;return Action::None;}
         if(CloseRect.Contains(hit.x,hit.y)){Close();return Action::None;}
         for(unsigned i=0;i<4;++i)if(TabRect(i).Contains(hit.x,hit.y)) {
             preferences_.page=i;++preferences_.revision;return Action::None;

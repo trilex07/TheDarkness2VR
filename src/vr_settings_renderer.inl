@@ -105,7 +105,7 @@ struct VrSettingsRenderer {
         if(entry) {
             if(!Text(210,24,L"VR settings"))return false;
         } else {
-            if(!Text(24,22,L"DARKNESS II VR settings"))return false;
+            if(!button(VestRect,trilex_vest::label(),trilex_vest::get()!=0)||!Text(24,22,L"DARKNESS II VR"))return false;
             const wchar_t* tabs[]={tr(L"Obraz",L"Video"),tr(L"J\u0119zyk",L"Language"),
                 tr(L"Sterowanie",L"Controls"),tr(L"Optymalizacja",L"Optimization")};
             for(unsigned i=0;i<4;++i)if(!button(TabRect(i),tabs[i],options.page==i))return false;

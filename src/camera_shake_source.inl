@@ -97,7 +97,7 @@ static void ObserveCameraDamage(DWORD avatar,ULONGLONG now) {
     const auto oldHealth=damage.health;
     damage.Observe(haveHealth?avatar:0,health,now);
     if(damage.until!=previous) {
-        if(damage.until) trilex_vest::cue(L"Local\\Trilex.Vest.v1.Darkness2", 110, false);
+        if(damage.until) trilex_vest::cue(110, false);
         g_cameraDamageRumbleUntil.store(damage.until,std::memory_order_release);
         if(damage.until)Log("[CameraDamageRumble] avatar=%08lX health=%u->%u duration=100ms event=%llu",
             avatar,oldHealth,damage.health,damage.until);
