@@ -34,7 +34,16 @@ inline bool Neutral(bool tracked,uint16_t buttons,float lt,float rt,float lx,flo
 enum class Action {None,NisToggle,NisLess,NisMore,Supersample,Voice,Text,HeadRelativeMovement,WeaponLaser,CinemaMode,
     TentacleControllerGuide,TentacleButtonThrow,
     TxrfgFrameGen,TxrfgCrossGpu,DlssToggle,DlssPreset,DlssJitter,TxrfgRestore,
-    LeftHanded,SwapSticks};
+    LeftHanded,SwapSticks,ScreenHeight,ScreenDistance};
+// Flat menu and cinema screen, in centimetres: height against the eyes, distance from them.
+inline int NextScreenHeight(int cm) {
+    constexpr int steps[]={0,-10,-20,-30,-40,20,10};
+    for(unsigned i=0;i<7;++i)if(steps[i]==cm)return steps[(i+1)%7];
+    return 0;
+}
+inline bool ScreenHeightValid(int cm){return cm>=-40 && cm<=20 && cm%10==0;}
+inline unsigned NextScreenDistance(unsigned cm){return cm>=300 || cm<150?150:cm/50*50+50;}
+inline bool ScreenDistanceValid(unsigned cm){return cm>=150 && cm<=300;}
 inline bool SupersampleFits(unsigned width,unsigned height,unsigned percent) {
     const uint64_t w=uint64_t(width)*percent/100,h=uint64_t(height)*percent/100;
     return w>0 && h>0 && w<=4096 && h<=4096 && w*h<=16000000;
@@ -49,6 +58,7 @@ struct Preferences {
     bool headRelativeMovement=false;
     bool tentacleControllerGuide=false,tentacleButtonThrow=false;
     bool leftHanded=false,swapSticks=false;
+    int screenHeight=0;unsigned screenDistance=200; // cm
     bool tentacleTapThrow=false; // INI only; changes the help line
     bool dlssEnabled=false,dlssHighPreset=true,dlssJitter=true;
     unsigned weaponLaser=0; // 0 Off, 1 Laser, 2 Dot; legacy WeaponLaser INI is fallback only
@@ -57,6 +67,7 @@ struct Preferences {
 inline Rect TabRect(unsigned i){return {24+int(i)*150,66,144,42};}
 inline Rect SettingRect(unsigned i){return {24,120+int(i)*46,592,40};}
 inline Rect OptSettingRect(unsigned i){return {24,116+int(i)*38,592,34};}
+inline Rect ScreenRect(bool distance){return {distance?324:24,230,292,34};}
 inline Rect ControlRect(unsigned i){return {24,116+int(i)*32,592,30};}
 // The first two control rows hold two settings each; the right part is narrower.
 inline Rect HalfRect(const Rect& r,bool right){return {right?r.x+348:r.x,r.y,right?r.w-348:340,r.h};}
@@ -169,9 +180,11 @@ public:
             preferences_.page=i;++preferences_.revision;return Action::None;
         }
         if(preferences_.page==0) {
-            if(SettingRect(0).Contains(hit.x,hit.y))return Action::NisToggle;
-            if(SettingRect(1).Contains(hit.x,hit.y))return hit.x<320?Action::NisLess:Action::NisMore;
-            if(SettingRect(2).Contains(hit.x,hit.y))return Action::Supersample;
+            if(OptSettingRect(0).Contains(hit.x,hit.y))return Action::NisToggle;
+            if(OptSettingRect(1).Contains(hit.x,hit.y))return hit.x<320?Action::NisLess:Action::NisMore;
+            if(OptSettingRect(2).Contains(hit.x,hit.y))return Action::Supersample;
+            if(ScreenRect(false).Contains(hit.x,hit.y))return Action::ScreenHeight;
+            if(ScreenRect(true).Contains(hit.x,hit.y))return Action::ScreenDistance;
         } else if(preferences_.page==1) {
             if(SettingRect(0).Contains(hit.x,hit.y))return Action::Voice;
             if(SettingRect(1).Contains(hit.x,hit.y))return Action::Text;

@@ -108,6 +108,22 @@ public:
         *own=0;return native&~1u;
     }
 };
+// The main menu opens with no item selected: one step down selects the first,
+// up walks through hidden items. Take that step once per game start, unless the
+// player moves first. While the laser is on the menu it selects, so wait.
+class FirstItem {
+    uint64_t since_=0,pressed_=0;bool done_=false;
+public:
+    bool Update(uint64_t now,bool menu,bool player,bool laser) {
+        if(pressed_)return now-pressed_<120;
+        if(done_)return false;
+        if(!menu){since_=0;return false;}
+        if(player){done_=true;return false;}
+        if(!since_ || laser){since_=now;return false;}
+        if(now-since_<800)return false;
+        done_=true;pressed_=now;return true;
+    }
+};
 // Production dispatch contract, also used by the CPU actual-body fixture.
 // Original is invoked exactly once, even when ownership/math refuses.
 template<class Original,class Project> bool Transform(bool enabled,uintptr_t caller,

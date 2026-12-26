@@ -24,6 +24,7 @@ static auto g_sourceQualityMode=d2vr_source_quality::Mode::Supersample;
 static void Log(const char*,...){}
 static std::atomic<uint64_t> g_cinemaOverrideRequest{0};
 static std::atomic<bool> g_tentacleButtonThrow{false},g_tentacleControllerGuide{false}; static bool g_tentacleTapThrow=false;
+static float g_cinemaDistanceM=2.f;static std::atomic<int> g_screenHeightCm{0};
 #include "../src/vr_settings_config.inl"
 int main(){
     using namespace d2vr_settings;
@@ -103,6 +104,16 @@ int main(){
         CHECK(WritePrivateProfileStringA("VRSettings","SwapSticks",invalid,g_activeIni));
         LoadVrPreferences(g_activeIni);CHECK(g_handed.Current()==HandMap{});
         CHECK(!g_vrSettings.Options().leftHanded&&!g_vrSettings.Options().swapSticks);
+    }
+    CHECK(g_vrSettings.Options().screenHeight==0&&g_vrSettings.Options().screenDistance==200&&g_cinemaDistanceM==2.f);
+    ApplyVrSettingsAction(Action::ScreenHeight);ApplyVrSettingsAction(Action::ScreenHeight);ApplyVrSettingsAction(Action::ScreenDistance);
+    CHECK(!g_vrSettings.Options().failed&&g_screenHeightCm.load()==-20&&g_cinemaDistanceM==2.5f);
+    g_vrSettings.Options()={};g_screenHeightCm=0;g_cinemaDistanceM=2.f;LoadVrPreferences(g_activeIni);
+    CHECK(g_vrSettings.Options().screenHeight==-20&&g_screenHeightCm.load()==-20&&g_cinemaDistanceM==2.5f);
+    for(const char* invalid:{"-15","900","text"}) {
+        CHECK(WritePrivateProfileStringA("VRSettings","ScreenHeight",invalid,g_activeIni));
+        CHECK(WritePrivateProfileStringA("VRSettings","ScreenDistance",invalid,g_activeIni));
+        g_cinemaDistanceM=2.f;LoadVrPreferences(g_activeIni);CHECK(g_screenHeightCm.load()==0&&g_cinemaDistanceM==2.f);
     }
     CHECK(!g_tentacleControllerGuide.load()&&!g_tentacleButtonThrow.load());
     CHECK(WritePrivateProfileStringA("Input","TentacleControllerGuide","1",g_activeIni));

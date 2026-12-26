@@ -238,6 +238,7 @@ float g_gazeThrowAssist=1.f;     // [EyeTracking] GazeThrowAssist (percent): gaz
 bool g_gazeMenu=false;            // [EyeTracking] GazeMenu: menu cursor follows the gaze (experimental, off: user 01:01)
 bool g_gazeWheel=true;            // [EyeTracking] GazeWheel: weapon wheel item under the gaze is selected
 bool g_gazeMenuForceCursor=true;  // [EyeTracking] GazeMenuForceCursor: put the top Flash movie in cursor mode while gazing
+bool g_menuFirstItem=false; // [Input] MenuFirstItem: the main menu opens with its first item selected
 bool g_menuLaserClick=true; // [Input] MenuLaserClick: menu trigger clicks under the laser; 0 = pad A
 bool g_nativeFlashRayCursor=true; // [Input] NativeFlashRayCursor: submitted menu -> native Flash event
 int g_gazeMenuMode=2;             // [EyeTracking] GazeMenuMode: 2 relative mouse input (events), 1 native setter
@@ -420,6 +421,7 @@ float g_stereoDepthScale = 0.0220f; // Depth-modulated per-eye shift in UV (+47%
 float g_stereoMaxDisp = 0.038f;  // Hard safety clamp on per-eye UV shift
 int g_depthViz = 0;              // F5 toggles live depth map visualization
 float g_cinemaDistanceM = 2.0f;
+static std::atomic<int> g_screenHeightCm{0}; // flat menu and cinema screen against the eyes
 static XrPosef g_cinematicScreenPose{};
 static bool g_cinematicScreenValid=false;
 float g_cinemaWidthM = 2.1f;
@@ -1021,6 +1023,7 @@ void LoadConfig() {
     g_gazeThrow = GetPrivateProfileIntA("EyeTracking", "GazeThrow", 1, chosenIni) != 0;
     g_gazeThrowAssist = std::min(100u,GetPrivateProfileIntA("EyeTracking", "GazeThrowAssist", 100, chosenIni))*.01f;
     g_gazeMenu = GetPrivateProfileIntA("EyeTracking", "GazeMenu", 0, chosenIni) != 0;
+    g_menuFirstItem = GetPrivateProfileIntA("Input", "MenuFirstItem", 0, chosenIni) != 0;
     g_menuLaserClick = GetPrivateProfileIntA("Input", "MenuLaserClick", 1, chosenIni) != 0;
     g_nativeFlashRayCursor = GetPrivateProfileIntA("Input", "NativeFlashRayCursor", 1, chosenIni) != 0;
     g_gazeWheel = GetPrivateProfileIntA("EyeTracking", "GazeWheel", 1, chosenIni) != 0;
@@ -1112,6 +1115,12 @@ void LoadConfig() {
         Log("[NativeSourceTarget] requested=%dx%d per eye; engine sizing mode=Exact; actual geometry/depth/output verification required",g_renderW,g_renderH);
 #endif
 
+    { // before the preferences: ScreenDistance from the VR menu wins
+        char distance[64]{};
+        GetPrivateProfileStringA("Render", "DistanceM", "2.0", distance, sizeof(distance), chosenIni);
+        const float v = (float)atof(distance);
+        if (v > 0.5f && v < 20.0f) g_cinemaDistanceM = v;
+    }
     LoadVrPreferences(chosenIni);
 
     char buf[64]{};
@@ -1194,10 +1203,6 @@ void LoadConfig() {
     if (GetPrivateProfileStringA("Render", "StereoMaxDisparity", "0.038", buf, sizeof(buf), chosenIni)) {
         float v = (float)atof(buf);
         if (v >= 0.002f && v <= 0.08f) g_stereoMaxDisp = v;
-    }
-    if (GetPrivateProfileStringA("Render", "DistanceM", "2.0", buf, sizeof(buf), chosenIni)) {
-        float v = (float)atof(buf);
-        if (v > 0.5f && v < 20.0f) g_cinemaDistanceM = v;
     }
     if (GetPrivateProfileStringA("Render", "WidthM", "2.1", buf, sizeof(buf), chosenIni)) {
         float v = (float)atof(buf);
@@ -2034,7 +2039,7 @@ static XrPosef ComputeLevelWorldAnchorPose(const XrPosef& head) {
     const float yaw = std::atan2(-fx, -fz);
     XrPosef p{};
     p.position.x = head.position.x + fx * g_cinemaDistanceM;
-    p.position.y = head.position.y;
+    p.position.y = head.position.y + g_screenHeightCm.load(std::memory_order_relaxed) * .01f;
     p.position.z = head.position.z + fz * g_cinemaDistanceM;
     p.orientation.x = 0.f;
     p.orientation.y = std::sin(yaw * 0.5f);
@@ -5394,6 +5399,7 @@ bool SyncOpenXRGamepad(XINPUT_STATE* out) {
     if(g_recenterChord.modeToggle)ToggleCinemaForMinute("VR L3+R3 hold");
     if (g_recenterChord.suppress) gp.wButtons &= ~(XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB);
     ApplyWeaponWheel(gp); // wheel owns triggers/right stick while open; crouch flick; equip pulses
+    SelectFirstMenuItem(gp);
     ApplyMenuTriggerConfirm(gp); // confirmed menus still own the trigger when Jackie input is unavailable
     ApplyUnarmedTriggerDpad(gp); // before gestures/throw/haptics so they see the rewritten triggers
 #ifdef D2VR_MATCHED_CAPTURE
@@ -6918,8 +6924,13 @@ void SubmitXR(IDirect3DDevice9* dev) {
             previousCinema=cinemaMode;
         }
         const bool cinema=cinemaMode!=d2vr_cinema::Mode::Gameplay;
-        if(!cinema)g_cinematicScreenValid=false;
-        else if(!g_cinematicScreenValid) {
+        // A new height or distance places the screen again, in front of the current head.
+        static int screenHeight=0;static float screenDistance=0;
+        const int height=g_screenHeightCm.load(std::memory_order_relaxed);const float distance=g_cinemaDistanceM;
+        const bool moved=height!=screenHeight || distance!=screenDistance;
+        screenHeight=height;screenDistance=distance;
+        if(!cinema || moved)g_cinematicScreenValid=false;
+        if(cinema && !g_cinematicScreenValid) {
             g_cinematicScreenPose=ComputeLevelWorldAnchorPose(head);
             g_cinematicScreenValid=true;
         }

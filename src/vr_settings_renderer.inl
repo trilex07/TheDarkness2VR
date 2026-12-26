@@ -111,11 +111,16 @@ struct VrSettingsRenderer {
             for(unsigned i=0;i<4;++i)if(!button(TabRect(i),tabs[i],options.page==i))return false;
             wchar_t label[160]{};
             if(options.page==0) {
-                if(!button(SettingRect(0),options.nis?tr(L"NIS: W\u0141.",L"NIS: ON"):tr(L"NIS: WY\u0141.",L"NIS: OFF")))return false;
+                if(!button(OptSettingRect(0),options.nis?tr(L"NIS: W\u0141.",L"NIS: ON"):tr(L"NIS: WY\u0141.",L"NIS: OFF")))return false;
                 swprintf_s(label,tr(L"-   Ostro\u015b\u0107 NIS: %u%%                         +",L"-   NIS sharpness: %u%%                         +"),options.nisPercent);
-                if(!button(SettingRect(1),label))return false;
+                if(!button(OptSettingRect(1),label))return false;
                 swprintf_s(label,tr(L"Supersampling: %u%%   (kliknij, aby zmieni\u0107)",L"Supersampling: %u%%   (click to change)"),options.supersample);
-                if(!button(SettingRect(2),label))return false;
+                if(!button(OptSettingRect(2),label))return false;
+                if(options.screenHeight)swprintf_s(label,tr(L"Wysoko\u015b\u0107 ekranu: %+d cm",L"Screen height: %+d cm"),options.screenHeight);
+                else swprintf_s(label,tr(L"Wysoko\u015b\u0107 ekranu: oczy",L"Screen height: eye level"));
+                if(!button(ScreenRect(false),label))return false;
+                swprintf_s(label,tr(L"Odleg\u0142o\u015b\u0107: %u.%u m",L"Screen distance: %u.%u m"),options.screenDistance/100,options.screenDistance/10%10);
+                if(!button(ScreenRect(true),label))return false;
             } else if(options.page==1) {
                 if(!button(SettingRect(0),options.polishVoice?tr(L"[x] Polski dubbing",L"[x] Polish voice"):tr(L"[ ] Polski dubbing",L"[ ] Polish voice")) ||
                    !button(SettingRect(1),options.polishText?tr(L"[x] Polski tekst gry i menu VR",L"[x] Polish game text and VR menu"):tr(L"[ ] Polski tekst gry i menu VR",L"[ ] Polish game text and VR menu")) ||

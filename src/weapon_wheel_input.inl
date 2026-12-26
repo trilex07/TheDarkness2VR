@@ -580,6 +580,19 @@ static void ApplyWeaponWheel(XINPUT_GAMEPAD& gp) {
     }
 }
 
+static void SelectFirstMenuItem(XINPUT_GAMEPAD& gp) {
+    if(!g_menuFirstItem)return;
+    static d2vr_flash_cursor::FirstItem first;
+    static bool was=false;
+    // The title pull may still be held here: only navigation counts.
+    const bool player=(gp.wButtons&(XINPUT_GAMEPAD_DPAD_UP|XINPUT_GAMEPAD_DPAD_DOWN)) || std::abs(int(gp.sThumbLY))>8000;
+    const bool down=first.Update(GetTickCount64(),NativeVrMenuFlags()==d2vr_action_movies::Main && !g_vrSettings.Open(),
+        player,ControllerMenuConfirmReady());
+    if(down)gp.wButtons|=XINPUT_GAMEPAD_DPAD_DOWN;
+    if(down && !was)Log("[MenuFirstItem] selected the first main menu item");
+    was=down;
+}
+
 // Menus with gaze: the right trigger confirms like A (look + pull).
 static void ApplyMenuTriggerConfirm(XINPUT_GAMEPAD& gp) {
     const bool down=gp.bRightTrigger>150;

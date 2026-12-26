@@ -82,7 +82,12 @@ int main(){
     CHECK(click(80,135)==Action::NisToggle);
     CHECK(click(80,181)==Action::NisLess);
     CHECK(click(550,181)==Action::NisMore);
-    CHECK(click(80,227)==Action::Supersample);
+    CHECK(click(80,210)==Action::Supersample);
+    CHECK(click(80,245)==Action::ScreenHeight);CHECK(click(550,245)==Action::ScreenDistance);
+    {int h=0;for(int i=0;i<7;++i){CHECK(ScreenHeightValid(h));h=NextScreenHeight(h);}CHECK(h==0&&NextScreenHeight(-15)==0);
+    CHECK(!ScreenHeightValid(-50)&&!ScreenHeightValid(30)&&!ScreenHeightValid(-15));}
+    CHECK(NextScreenDistance(200)==250&&NextScreenDistance(300)==150&&NextScreenDistance(160)==200&&NextScreenDistance(2000)==150);
+    CHECK(!ScreenDistanceValid(0)&&!ScreenDistanceValid(2000)&&ScreenDistanceValid(150));
     CHECK(click(300,85)==Action::None);CHECK(settings.Options().page==1);
     CHECK(click(80,135)==Action::Voice);CHECK(click(80,181)==Action::Text);
     CHECK(click(400,85)==Action::None);CHECK(settings.Options().page==2);

@@ -23,6 +23,13 @@ static void LoadVrPreferences(const char* ini) {
     g_tentacleControllerGuide=o.tentacleControllerGuide;
     g_tentacleButtonThrow=o.tentacleButtonThrow;
     o.tentacleTapThrow=g_tentacleTapThrow;
+    o.screenHeight=int(GetPrivateProfileIntA("VRSettings","ScreenHeight",0,ini));
+    if(!d2vr_settings::ScreenHeightValid(o.screenHeight))o.screenHeight=0;
+    // No key: [Render] DistanceM stays in charge.
+    o.screenDistance=GetPrivateProfileIntA("VRSettings","ScreenDistance",0,ini);
+    if(d2vr_settings::ScreenDistanceValid(o.screenDistance))g_cinemaDistanceM=o.screenDistance*.01f;
+    else o.screenDistance=unsigned(g_cinemaDistanceM*100+.5f);
+    g_screenHeightCm.store(o.screenHeight,std::memory_order_relaxed);
     o.leftHanded=GetPrivateProfileIntA("VRSettings","LeftHanded",0,ini)==1;
     o.swapSticks=GetPrivateProfileIntA("VRSettings","SwapSticks",0,ini)==1;
     {d2vr_handed::HandMap map;map.leftHanded=o.leftHanded;map.swapSticks=o.swapSticks;g_handed.Start(map);}
@@ -115,6 +122,16 @@ static void ApplyVrSettingsAction(d2vr_settings::Action action) {
     // both controllers tracked and released (d2vr_handed::Switch).
     case Action::LeftHanded:o.leftHanded=!o.leftHanded;ok=VrWrite("LeftHanded",o.leftHanded);break;
     case Action::SwapSticks:o.swapSticks=!o.swapSticks;ok=VrWrite("SwapSticks",o.swapSticks);break;
+    case Action::ScreenHeight: {
+        o.screenHeight=NextScreenHeight(o.screenHeight);
+        char text[16];sprintf_s(text,"%d",o.screenHeight);
+        ok=g_activeIni[0] && WritePrivateProfileStringA("VRSettings","ScreenHeight",text,g_activeIni)!=FALSE;
+        if(ok)g_screenHeightCm.store(o.screenHeight,std::memory_order_relaxed);
+        break;}
+    case Action::ScreenDistance:
+        o.screenDistance=NextScreenDistance(o.screenDistance);ok=VrWrite("ScreenDistance",o.screenDistance);
+        if(ok)g_cinemaDistanceM=o.screenDistance*.01f;
+        break;
     case Action::Voice:case Action::Text: {
         if(!StartVrLanguageHelper()){ok=false;break;}
         if(action==Action::Voice){o.polishVoice=!o.polishVoice;ok=VrWrite("PolishVoice",o.polishVoice);}

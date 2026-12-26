@@ -27,7 +27,19 @@ static XINPUT_GAMEPAD Confirm(BYTE trigger,WORD buttons=0){
     XINPUT_GAMEPAD gp{};gp.bRightTrigger=trigger;gp.wButtons=buttons;
     ApplyMenuTriggerConfirm(gp);return gp;
 }
+static bool FirstItemTest() {
+    using d2vr_flash_cursor::FirstItem;
+    FirstItem a; // title, then the menu: one 120 ms press after 800 ms, never again
+    bool ok=!a.Update(1000,false,true,false) && !a.Update(2000,true,false,false) && !a.Update(2799,true,false,false) &&
+        a.Update(2800,true,false,false) && a.Update(2919,true,false,false) && !a.Update(2920,true,false,false) &&
+        !a.Update(9000,false,false,false) && !a.Update(10000,true,false,false) && !a.Update(12000,true,false,false);
+    FirstItem b; // the player was first
+    ok=ok && !b.Update(1000,true,false,false) && !b.Update(1500,true,true,false) && !b.Update(9000,true,false,false);
+    FirstItem c; // the laser owns the selection until it leaves
+    return ok && !c.Update(1000,true,false,true) && !c.Update(5000,true,false,true) && !c.Update(5500,true,false,false) && c.Update(5800,true,false,false);
+}
 int main(){
+    CHECK(FirstItemTest());
     using namespace d2vr_menu;
     Surface s{1,12,(XrSpace)1,{{0,0,0,1},{0,0,-2}},4,2,{0,0,2000,1000}};
     XrPosef aim{{0,0,0,1},{.2f,0,0}};Hit hit;
