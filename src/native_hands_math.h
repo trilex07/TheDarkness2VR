@@ -36,6 +36,15 @@ inline bool SegmentDelta(V a,V b,V na,V nb,float out[16]) {
     out[14]=na.z-a.x*rot[2]-a.y*rot[6]-a.z*rot[10];
     return true;
 }
+// Left-handed play: the other anatomical hand takes over a role. The stock rig
+// is an exact mirror (checked on the bind pose of all 42 arm bones): an arm bone
+// flips all its axes, a finger bone flips only z. Both are row-vector rigid
+// matrices, so out = S * m * M, with M the mirror of the parent frame.
+inline void Mirror(const float m[16],V bone,V parent,float out[16]) {
+    const float s[4]={bone.x,bone.y,bone.z,1},p[4]={parent.x,parent.y,parent.z,1};
+    for(int r=0;r<4;++r)for(int c=0;c<4;++c)out[r*4+c]=s[r]*m[r*4+c]*p[c];
+}
+constexpr V kArmMirror{-1,-1,-1},kFingerMirror{1,1,-1},kGunMirror{-1,1,1}; // the gun frame's x is sideways
 inline bool PoseArm(float bones[][16],int upper,int elbow,int wrist,int lowerTwist,int upperTwist,
                     const float target[16]) {
     if(!Valid(target)) return false;
@@ -70,6 +79,22 @@ inline bool PoseArm(float bones[][16],int upper,int elbow,int wrist,int lowerTwi
     for(int i=wrist;i<lowerTwist;++i) d2vr_math::Multiply(bones[i],hd,bones[i]);
     for(int i:{upper,upperTwist}) d2vr_math::Multiply(bones[i],ud,bones[i]);
     for(int i:{elbow,lowerTwist}) d2vr_math::Multiply(bones[i],ld,bones[i]);
+    return true;
+}
+// Poses the opposite hand like the native one: wrist mirrored about the held
+// gun, fingers about the wrist. from/to are the wrist bones (5 left, 27 right);
+// `native` is the untouched palette, `finger` maps from+1+i to its twin.
+inline bool PoseMirroredArm(float bones[][16],const float native[][16],int from,int to,const int finger[15],
+                            const float wristInGun[16],const float gun[16]) {
+    float mirrored[16],wrist[16],inverse[16],relative[16];
+    Mirror(wristInGun,kArmMirror,kGunMirror,mirrored);d2vr_math::Multiply(mirrored,gun,wrist);
+    for(int i=0;i<=15;++i)if(!Valid(native[from+i]))return false;
+    if(!d2vr_math::Invert(native[from],inverse) || !PoseArm(bones,to-2,to-1,to,to+17,to+18,wrist))return false;
+    for(int i=0;i<15;++i) {
+        d2vr_math::Multiply(native[from+1+i],inverse,relative);
+        Mirror(relative,kFingerMirror,kArmMirror,mirrored);
+        d2vr_math::Multiply(mirrored,wrist,bones[finger[i]]);
+    }
     return true;
 }
 }

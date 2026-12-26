@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include "../src/vr_input.h"
+#include "../src/vr_handedness.h"
+static d2vr_handed::Switch g_handed;static bool g_mirrorHands=false;
 #include "../src/native_aim_math.h"
 #include "../src/native_view_instance.h"
 #include "../src/native_view_code_clone.h"
@@ -86,6 +88,12 @@ static void Reset(){
     for(auto& name:names)name.name="other";
     names[5].name="GAME_L1_ARM3";names[27].name="GAME_R1_ARM3";
     names[21].name="GAME_L1_WEAPON1";names[43].name="GAME_R1_WEAPON1";
+    // Twin fingers sit at different offsets, as in the real skeleton.
+    static char fingers[2][15][24];
+    for(int i=0;i<15;++i) {
+        sprintf_s(fingers[0][i],"GAME_L1_FINGER%d",i+1);sprintf_s(fingers[1][i],"GAME_R1_FINGER%d",15-i);
+        names[6+i].name=fingers[0][i];names[28+i].name=fingers[1][i];
+    }
     Matrix(reinterpret_cast<float*>(camera+0x80));Matrix(reinterpret_cast<float*>(parent+0x140));
     for(auto& bone:palette)Matrix(bone);
     Matrix(palette[3],-.15f);Matrix(palette[4],-.45f);Matrix(palette[5],-.75f);
@@ -109,6 +117,57 @@ static void Reset(){
 }
 static bool Apply(){PublishProtectedHandPoses();return ApplyNativeHandsChecked(renderer,0xFFC7C0,resource,true);}
 static bool Near(float a,float b){return std::fabs(a-b)<.0001f;}
+static void Untouched(unsigned,unsigned);
+// Left-handed play with mirrored hands: every job keeps its controller, gun
+// socket and finger shape, but the other anatomical hand does it.
+static void MirroredHands() {
+    const auto pose=[](int bone,float angle,float x,float y,float z) {
+        Matrix(palette[bone],x,y,z);const float c=std::cos(angle),s=std::sin(angle);
+        palette[bone][0]=c;palette[bone][1]=s;palette[bone][4]=-s;palette[bone][5]=c;
+    };
+    const auto setup=[&](bool fingersNamed) {
+        Reset();g_mirrorHands=true;d2vr_handed::HandMap map;map.leftHanded=true;g_handed.Start(map);
+        for(int i=0;i<15;++i) {
+            pose(6+i,.1f*i,-.75f-.01f*i,.02f*i,.03f);pose(28+i,-.07f*i,.75f+.02f*i,.01f*i,-.04f);
+        }
+        pose(27,.4f,.74f,-.03f,.02f);pose(5,-.2f,-.77f,-.02f,.01f);
+        if(!fingersNamed)names[33].name="other";
+        memcpy(pristine,palette,sizeof(pristine));
+        g_hands[1].grip.position={-.5f,.2f,-.1f};g_hands[0].grip.position={.5f,.25f,-.1f}; // roles follow the swapped controllers
+    };
+    setup(true);CHECK(Apply());
+    CHECK(Near(palette[43][12],-.5f)&&Near(palette[43][13],.2f)&&Near(palette[21][12],.5f)&&Near(palette[21][13],.25f));
+    for(int role=0;role<2;++role) {
+        const int from=role?27:5,to=role?5:27,socket=role?43:21;
+        float inverse[16],native[16],shown[16],shownInverse[16];
+        CHECK(d2vr_math::Invert(pristine[socket],inverse)&&d2vr_math::Invert(palette[socket],shownInverse));
+        for(int i=0;i<16;++i) {
+            int twin=to;
+            if(i)for(int j=1;j<16;++j)if(!strcmp(names[to+j].name+7,names[from+i].name+7))twin=to+j;
+            d2vr_math::Multiply(pristine[from+i],inverse,native);d2vr_math::Multiply(palette[twin],shownInverse,shown);
+            CHECK(d2vr_hands::Valid(palette[twin]));
+            CHECK(Near(shown[12],-native[12])&&Near(shown[13],native[13])&&Near(shown[14],native[14]));
+            // main axis of a bone: arm bones flip it, finger bones keep it
+            const float sign=i?1.f:-1.f;
+            CHECK(Near(shown[0],-sign*native[0])&&Near(shown[1],sign*native[1])&&Near(shown[2],sign*native[2]));
+        }
+    }
+    Untouched(0,2);Untouched(46,130);
+    float once[130][16];memcpy(once,palette,sizeof(once));
+    for(unsigned n=0;n<100;++n){CHECK(Apply());CHECK(!memcmp(once,palette,sizeof(once)));}
+    // Off again: back to the native assignment, no trace of the mirror.
+    g_handed.Start({});CHECK(Apply());CHECK(Near(palette[43][12],-.5f)&&palette[27][12]<0&&palette[5][12]>0);
+    // One lost controller keeps the other hand; the lost one stays native.
+    setup(true);g_hands[0].gripValid=false;CHECK(Apply());CHECK(palette[5][12]<-.4f&&Near(palette[43][12],-.5f));
+    CHECK(!memcmp(palette[27],pristine[27],64)&&!memcmp(palette[21],pristine[21],64));
+    setup(true);g_hands[1].gripValid=false;CHECK(Apply());CHECK(palette[27][12]>.4f&&Near(palette[21][12],.5f));
+    CHECK(!memcmp(palette[5],pristine[5],64)&&!memcmp(palette[43],pristine[43],64));
+    // An unknown skeleton falls back to the native hands.
+    setup(false);CHECK(Apply());CHECK(palette[27][12]<0&&palette[5][12]>0);
+    // Right-handed play never mirrors.
+    setup(true);g_handed.Start({});CHECK(Apply());CHECK(palette[27][12]<0&&palette[5][12]>0);
+    g_mirrorHands=false;Reset();
+}
 static void Untouched(unsigned first,unsigned end){for(unsigned i=first;i<end;++i)CHECK(!memcmp(palette[i],pristine[i],64));}
 static void PackFixtureMesh() {
     // Fixture remaps deliberately differ from bone order. Native6C3890 selects
@@ -285,6 +344,7 @@ int main(int argc,char** argv){
     ++g_renderThreadId;CHECK(!NativeCinematicPlaying());--g_renderThreadId;
     g_nativeCinematicAdmitted=false;CHECK(!NativeCinematicPlaying());
     for(unsigned i=0;i<96;++i)if(i!=0xEC/4)CHECK(g_protectedHandsTable.Table()[i]==sourceTable[i]);
+    MirroredHands();
     if(argc==2)NativePackOracle(argv[1]);
     printf("PASS actual protected hands: %u checks; per-hand tracking/IK failure, no pistol/support gate, pristine repeated pack, ownership/hold refusals, native ABI/ref once, floating state, LastError, reentrancy\n",checks);
     HeapFree(GetProcessHeap(),0,resource);

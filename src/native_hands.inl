@@ -246,11 +246,42 @@ static bool ApplyNativeHandsChecked(void* receiver,DWORD cameraVtable,void* expe
         }
         g_nativeHandCalibration=cal;
         float wrist[16];bool rightSolved=false,leftSolved=false;
-        if(rightValid) {
+        // Left-handed: native right-hand jobs are done by the left controller,
+        // so the left hand model must do them. Bone names must pair up.
+        int toLeft[15],toRight[15];
+        bool mirror=g_mirrorHands && protectedRoute && g_handed.Current().leftHanded;
+        for(int i=0;i<15 && mirror;++i) {
+            const auto name=[records](int bone){return *(char**)(records+12*bone);};
+            toLeft[i]=toRight[i]=0;
+            for(int j=0;j<15;++j) {
+                const char *l=name(6+j),*r=name(28+i);
+                if(!strncmp(l,"GAME_L1_FINGER",14) && !strncmp(r,"GAME_R1_FINGER",14) && !strcmp(l+14,r+14))toLeft[i]=6+j;
+                l=name(6+i);r=name(28+j);
+                if(!strncmp(l,"GAME_L1_FINGER",14) && !strncmp(r,"GAME_R1_FINGER",14) && !strcmp(l+14,r+14))toRight[i]=28+j;
+            }
+            mirror=toLeft[i] && toRight[i];
+        }
+        if(mirror) {
+            alignas(16) float native[46][16];memcpy(native,bones,sizeof(native));
+            float inverse[16],relative[16];
+            const auto socket=[&](int bone,int arm) { // the gun itself is never mirrored
+                if(!d2vr_math::Invert(native[arm],inverse))return false;
+                d2vr_math::Multiply(native[bone],inverse,relative);d2vr_math::Multiply(relative,wrist,bones[bone]);return true;
+            };
+            const bool useSupport=support && rightValid;
+            if(rightValid)rightSolved=d2vr_hands::PoseMirroredArm(bones,native,27,5,toLeft,cal.right,rightTarget);
+            if(leftValid)leftSolved=d2vr_hands::PoseMirroredArm(bones,native,5,27,toRight,
+                useSupport ? cal.support:cal.left,useSupport ? rightTarget:leftTarget);
+            memcpy(bones[43],native[43],64);memcpy(bones[21],native[21],64);
+            if(rightSolved){d2vr_math::Multiply(cal.right,rightTarget,wrist);socket(43,27);}
+            if(leftSolved){d2vr_math::Multiply(useSupport ? cal.support:cal.left,useSupport ? rightTarget:leftTarget,wrist);socket(21,5);}
+            // Each role edits both sides: its hand here, its gun socket there.
+            rightSolved=leftSolved=rightSolved || leftSolved;
+        } else if(rightValid) {
             d2vr_math::Multiply(cal.right,rightTarget,wrist);
             rightSolved=d2vr_hands::PoseArm(bones,25,26,27,44,45,wrist);
         }
-        if(leftValid) {
+        if(!mirror && leftValid) {
             const bool useSupport=support && rightSolved;
             d2vr_math::Multiply(useSupport ? cal.support:cal.left,useSupport ? rightTarget:leftTarget,wrist);
             leftSolved=d2vr_hands::PoseArm(bones,3,4,5,22,23,wrist);
