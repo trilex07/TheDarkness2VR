@@ -49,6 +49,7 @@ struct Preferences {
     bool headRelativeMovement=false;
     bool tentacleControllerGuide=false,tentacleButtonThrow=false;
     bool leftHanded=false,swapSticks=false;
+    bool tentacleTapThrow=false; // INI only; changes the help line
     bool dlssEnabled=false,dlssHighPreset=true,dlssJitter=true;
     unsigned weaponLaser=0; // 0 Off, 1 Laser, 2 Dot; legacy WeaponLaser INI is fallback only
     uint64_t revision=1;

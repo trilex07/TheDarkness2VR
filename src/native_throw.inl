@@ -59,7 +59,7 @@ static bool ReadNativeThrowTarget(void* self,DWORD entity,bool protectedPath,DWO
         return character ? protectedPath : !*((BYTE*)entity+0x24);
     } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
-static void PublishNativeThrow(bool context,bool newGrab,bool requested,d2vr_input::Vec3 velocity,d2vr_input::Vec3 aim={},bool protectedPath=false,bool buttonThrow=false) {
+static void PublishNativeThrow(bool context,bool newGrab,bool requested,d2vr_input::Vec3 velocity,d2vr_input::Vec3 aim={},bool protectedPath=false,bool buttonThrow=false,bool tapThrow=false) {
     XrVector3f origin=g_hands[0].aim.position;
     // Use the actual left aim pose at release, rather than the wrist direction
     // captured at peak swing. The stroke still decides when a throw is valid.
@@ -94,21 +94,24 @@ static void PublishNativeThrow(bool context,bool newGrab,bool requested,d2vr_inp
     DWORD character=0;
     d2vr_input::Vec3 direction{};
     const float aimLength=d2vr_input::Length(aim);
-    const bool directionValid=buttonThrow ?
-        (g_hands[0].aimValid && std::isfinite(aimLength) && aimLength>=.5f && aimLength<=1.5f) :
+    // Neither has a stroke: the object follows the aim. A button throw uses the
+    // hand, a tap the same gaze/head aim as a swing.
+    const bool direct=buttonThrow || tapThrow;
+    const bool directionValid=direct ?
+        ((tapThrow || g_hands[0].aimValid) && std::isfinite(aimLength) && aimLength>=.5f && aimLength<=1.5f) :
         d2vr_input::ThrowDirection(velocity,aim,assist,direction);
-    if(buttonThrow && directionValid)direction={aim.x/aimLength,aim.y/aimLength,aim.z/aimLength};
+    if(direct && directionValid)direction={aim.x/aimLength,aim.y/aimLength,aim.z/aimLength};
     const bool enabled=protectedPath ? ProtectedThrowAvailable() : (g_nativeLeftAim && g_nativeThrowInstalled);
     if(enabled && directionValid &&
        CopyNativeGameplay(sample) && sample.grabFire && sample.grabEntity &&
        NativeThrowFireOwnerMatches((void*)sample.camera,sample.inventory,(void*)sample.grabFire,0xFFC7C0,protectedPath) &&
        ReadNativeThrowTarget((void*)sample.grabFire,sample.grabEntity,protectedPath,character) &&
-       sample.alternateHeldTarget==(character!=0) && (!buttonThrow || !character)) {
+       sample.alternateHeldTarget==(character!=0) && (!direct || !character)) {
         const auto& q=g_headGeometryReference.orientation;
         const XrQuaternionf inverse={-q.x,-q.y,-q.z,q.w};
         const auto v=RotVec(inverse,direction.x,direction.y,direction.z);
         const float swingSpeed=d2vr_input::Length(velocity);
-        const auto swing=buttonThrow ? v :
+        const auto swing=direct ? v :
             RotVec(inverse,velocity.x/swingSpeed,velocity.y/swingSpeed,velocity.z/swingSpeed);
         const auto from=RotVec(inverse,origin.x-g_headGeometryReference.position.x,
             origin.y-g_headGeometryReference.position.y,origin.z-g_headGeometryReference.position.z);
@@ -118,8 +121,8 @@ static void PublishNativeThrow(bool context,bool newGrab,bool requested,d2vr_inp
         token.camera=sample.camera; token.inventory=sample.inventory;
         token.fire=sample.grabFire; token.entity=sample.grabEntity;
         token.character=character;
-        token.buttonThrow=buttonThrow;
-        token.swingElevationValid=!buttonThrow && std::isfinite(swingSpeed) && swingSpeed>=.8f && swingSpeed<=15.f;
+        token.buttonThrow=direct;
+        token.swingElevationValid=!direct && std::isfinite(swingSpeed) && swingSpeed>=.8f && swingSpeed<=15.f;
         if(token.swingElevationValid)token.swingElevation=velocity.y/swingSpeed;
         token.until=GetTickCount64()+650;
     } else {
@@ -127,7 +130,7 @@ static void PublishNativeThrow(bool context,bool newGrab,bool requested,d2vr_inp
         const bool copied=CopyNativeGameplay(sample);
         Log("[NativeThrow] unarmed: enabled=%d direction=%d copied=%d grabFire=%p grabEntity=%p alternate=%d character=%p button=%d",
             int(enabled),int(directionValid),int(copied),(void*)(copied?sample.grabFire:0),(void*)(copied?sample.grabEntity:0),
-            int(copied && sample.alternateHeldTarget),(void*)character,int(buttonThrow));
+            int(copied && sample.alternateHeldTarget),(void*)character,int(direct));
     }
     AcquireSRWLockExclusive(&g_nativeThrowLock);
     token.sequence=++g_nativeThrowSequence;

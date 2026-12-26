@@ -228,6 +228,7 @@ static bool g_throwHeadAim=true; // [Input] ThrowHeadAim: without gaze, throws f
 static bool g_throwStrokeFallback=false; // [Input] ThrowStrokeFallback: untargeted throw follows the swing (old) instead of aim
 static float g_throwTargetConeDeg=5.f;    // [Input] ThrowTargetConeDeg: target assist cone around aim, 0 = no target snap
 static bool g_deferredGripRetry=false; // [Input] DeferredGripRetry, protected path only
+static bool g_tentacleTapThrow=false; // [Input] TentacleTapThrow: a second short grip press throws a held prop
 static std::atomic<bool> g_tentacleButtonThrow{false},g_tentacleControllerGuide{false};
 static bool g_throwSolverFailElevation=false; // [Input] ThrowSolverFailElevation, default OFF
 bool g_gazeThrow=true;            // [EyeTracking] GazeThrow: thrown objects fly towards the gaze
@@ -1008,6 +1009,8 @@ void LoadConfig() {
     g_throwTargetConeDeg = float(std::min(12u,(unsigned)GetPrivateProfileIntA("Input", "ThrowTargetConeDeg", 5, chosenIni)));
     Log("[ThrowAim] targetAssist=%d coneDeg=%.0f strokeFallback=%d (untargeted throws follow aim unless strokeFallback=1)",int(g_throwTargetAssist),g_throwTargetConeDeg,int(g_throwStrokeFallback));
     g_deferredGripRetry = GetPrivateProfileIntA("Input", "DeferredGripRetry", 0, chosenIni) != 0;
+    g_tentacleTapThrow = GetPrivateProfileIntA("Input", "TentacleTapThrow", 0, chosenIni) != 0;
+    Log("[TentacleTapThrow] enabled=%d",int(g_tentacleTapThrow));
     Log("[DeferredGripRetry] enabled=%d; new edge only, native650ms grace retained",int(g_deferredGripRetry));
     g_throwSolverFailElevation = GetPrivateProfileIntA("Input", "ThrowSolverFailElevation", 0, chosenIni) != 0;
     g_gazeThrow = GetPrivateProfileIntA("EyeTracking", "GazeThrow", 1, chosenIni) != 0;

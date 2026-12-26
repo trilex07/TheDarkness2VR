@@ -22,6 +22,7 @@ static void LoadVrPreferences(const char* ini) {
     o.tentacleButtonThrow=GetPrivateProfileIntA("Input","TentacleButtonThrow",0,ini)!=0;
     g_tentacleControllerGuide=o.tentacleControllerGuide;
     g_tentacleButtonThrow=o.tentacleButtonThrow;
+    o.tentacleTapThrow=g_tentacleTapThrow;
     o.leftHanded=GetPrivateProfileIntA("VRSettings","LeftHanded",0,ini)==1;
     o.swapSticks=GetPrivateProfileIntA("VRSettings","SwapSticks",0,ini)==1;
     {d2vr_handed::HandMap map;map.leftHanded=o.leftHanded;map.swapSticks=o.swapSticks;g_handed.Start(map);}

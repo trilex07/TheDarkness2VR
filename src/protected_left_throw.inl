@@ -92,24 +92,26 @@ static void ApplyProtectedLeftThrow(XINPUT_GAMEPAD& gp,const d2vr_input::GripRet
     auto* const fire=reinterpret_cast<void*>(owner.grabFire);
     const float aimLength=d2vr_input::Length({forward.x,forward.y,forward.z});
     DWORD character=0;
-    const bool buttonAllowed=g_tentacleButtonThrow && context && retry.Allows() &&
+    const bool propHeld=(g_tentacleButtonThrow || g_tentacleTapThrow) && context && retry.Allows() &&
         g_hands[0].valid && g_hands[0].aimValid && g_hands[0].gripValid &&
         aimLength>=.5f && aimLength<=1.5f && owner.grabEntity && !owner.alternateHeldTarget &&
-        (gp.wButtons&XINPUT_GAMEPAD_LEFT_THUMB) && !(gp.wButtons&XINPUT_GAMEPAD_RIGHT_THUMB) &&
         NativeThrowFireOwnerMatches(reinterpret_cast<void*>(owner.camera),owner.inventory,fire,0xFFC7C0,true) &&
         ReadNativeThrowTarget(fire,owner.grabEntity,true,character) && !character;
+    const bool buttonAllowed=g_tentacleButtonThrow && propHeld &&
+        (gp.wButtons&XINPUT_GAMEPAD_LEFT_THUMB) && !(gp.wButtons&XINPUT_GAMEPAD_RIGHT_THUMB);
     const auto out=g_protectedLeftTentacle.Update(context,false,
         g_hands[0].valid,false,g_hands[0].squeeze,0,{p.x,p.y,p.z},g_hands[0].motion.velocity,{},
         g_trackedFrame.state.predictedDisplayTime*1e-9,context?owner.grab:d2vr_input::GrabFeedback::Unknown,
-        {forward.x,forward.y,forward.z},g_deferredGripRetry && retry.Allows(),leftStickClick,buttonAllowed);
+        {forward.x,forward.y,forward.z},g_deferredGripRetry && retry.Allows(),leftStickClick,buttonAllowed,
+        g_tentacleTapThrow && propHeld);
     // LB drives the native action. The optional aimed throw also consumes its L3 chord.
     gp.wButtons&=~XINPUT_GAMEPAD_LEFT_SHOULDER;
     if(out.ownsThrowClick && retry.Allows())gp.wButtons&=~XINPUT_GAMEPAD_LEFT_THUMB;
     if(out.leftButton)gp.wButtons|=XINPUT_GAMEPAD_LEFT_SHOULDER;
     PublishNativeThrow(context && !g_protectedLeftTentacle.paused,out.grab,out.throwObject,
-        out.throwVelocity,out.throwAim,true,out.buttonThrow);
+        out.throwVelocity,out.throwAim,true,out.buttonThrow,out.tapThrow);
     if(out.grab || out.throwObject)
-        Log("[ProtectedLeftThrow] stock LB pulse grab=%d throw=%d; left aim/swing only, right controller independent",int(out.grab),int(out.throwObject));
+        Log("[ProtectedLeftThrow] stock LB pulse grab=%d throw=%d tap=%d; left aim/swing only, right controller independent",int(out.grab),int(out.throwObject),int(out.tapThrow));
 }
 #else
 static bool ProtectedThrowFireOwned(void*) {return false;}

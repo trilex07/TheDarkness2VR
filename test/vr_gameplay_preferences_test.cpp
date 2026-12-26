@@ -23,7 +23,7 @@ namespace d2vr_source_quality {enum class Mode{Supersample};}
 static auto g_sourceQualityMode=d2vr_source_quality::Mode::Supersample;
 static void Log(const char*,...){}
 static std::atomic<uint64_t> g_cinemaOverrideRequest{0};
-static std::atomic<bool> g_tentacleButtonThrow{false},g_tentacleControllerGuide{false};
+static std::atomic<bool> g_tentacleButtonThrow{false},g_tentacleControllerGuide{false}; static bool g_tentacleTapThrow=false;
 #include "../src/vr_settings_config.inl"
 int main(){
     using namespace d2vr_settings;

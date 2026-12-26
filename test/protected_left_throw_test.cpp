@@ -16,7 +16,7 @@ static ULONGLONG clockMs=1000;
 static ULONGLONG Clock(){return clockMs;}
 static bool g_protectedLeftThrow=true,g_protectedLeftAim=true,g_protectedGestureActions=true;
 static bool g_deferredGripRetry=false;
-static bool g_tentacleButtonThrow=false;
+static bool g_tentacleButtonThrow=false,g_tentacleTapThrow=false;
 static d2vr_input::GripRetryContext retryContext{true};
 static bool g_throwSolverFailElevation=false;
 static bool g_imagePreservingInput=true,g_protectedThrowPrivateReady=true,g_haveViews=true,g_in3DGameplayMode=true;
@@ -90,7 +90,7 @@ static SRWLOCK g_nativeThrowLock=SRWLOCK_INIT;
 #undef GetTickCount64
 static void Reset() {
     g_deferredGripRetry=false;retryContext={true};
-    g_tentacleButtonThrow=false;
+    g_tentacleButtonThrow=g_tentacleTapThrow=false;
     freshSample=true;
     g_throwSolverFailElevation=false;
     g_cameraAnimStabilize=false;g_cameraAnimStabilizer.valid=false;
@@ -157,6 +157,36 @@ static void ButtonThrowCases() {
         CHECK(!g_nativeThrowToken.until);
     }
     g_throwTargetAssist=false;
+}
+static void TapThrowCases() {
+    // grab, let go, press again briefly without a swing
+    const auto tap=[](unsigned holdMs) {
+        g_hands[0].aimValid=true;
+        gameplay.grab=d2vr_input::GrabFeedback::Empty;
+        Step(0,0,0,0);CHECK(Step(20,1,0,0).wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER);
+        gameplay.grab=d2vr_input::GrabFeedback::Busy;
+        for(unsigned t=40;t<900;t+=20)CHECK(!g_nativeThrowToken.until && (Step(t,t<600?1.f:0.f,0,0),true));
+        for(unsigned t=900;t<900+holdMs;t+=20)CHECK(!(Step(t,1,0,0).wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER));
+        return (Step(900+holdMs,0,0,0).wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER)!=0;
+    };
+    Reset();CHECK(!tap(120) && !g_nativeThrowToken.until); // off: the grip alone never throws
+    Reset();g_tentacleTapThrow=true;g_gazeThrow=testGaze=true;CHECK(tap(120));
+    CHECK(g_nativeThrowToken.until && g_nativeThrowToken.buttonThrow);
+    __declspec(align(16)) float v[4]={3,4,0,.75f};
+    CHECK(ResolveProtectedThrowVelocity(fire,v));CHECK(std::fabs(v[0])<1e-5f && std::fabs(v[2]-5)<1e-5f);
+    Reset();g_tentacleTapThrow=true;CHECK(!tap(500) && !g_nativeThrowToken.until); // a long hold keeps the object
+    for(int blocked=0;blocked<4;++blocked) {
+        Reset();g_tentacleTapThrow=true;g_gazeThrow=testGaze=true;
+        if(blocked==0)gameplay.alternateHeldTarget=true;
+        if(blocked==1)SetRef(fire,0x590,entity);
+        if(blocked==2)SetRef(fire,0x584,avatar);
+        if(blocked==3)SetRef(fire,0x580,avatar);
+        CHECK(!tap(120) && !g_nativeThrowToken.until);
+    }
+    // The first grab press, released at once, only grabs.
+    Reset();g_tentacleTapThrow=true;gameplay.grab=d2vr_input::GrabFeedback::Empty;
+    Step(0,0,0,0);Step(20,1,0,0);gameplay.grab=d2vr_input::GrabFeedback::Busy;
+    Step(160,1,0,0);CHECK(!(Step(240,0,0,0).wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER));CHECK(!g_nativeThrowToken.until);
 }
 static const void* CharacterRef(){return *reinterpret_cast<void**>(fire+0x584);}
 using CharacterConsumer=void(__thiscall*)(void*,const float*,unsigned);
@@ -671,7 +701,7 @@ int main(int argc,char** argv) {
     DeferredRetryCases();
     SolverFailElevationCases();
     CombinedOptionalCases();
-    ButtonThrowCases();
+    TapThrowCases();ButtonThrowCases();
     CHECK(VirtualFree(reinterpret_cast<void*>(characterConsumer),0,MEM_RELEASE));
     printf("PASS protected throw actual bodies: %u checks; live owner/entity/character/retained-receiver gates,one-shot token,native speed/W preserved,left stroke+aim,enemy release direction,neutral LB gap,right inputs independent\n",checks);
 }

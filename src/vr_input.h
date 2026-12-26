@@ -315,7 +315,7 @@ inline bool AimAzimuthSwingElevation(Vec3 aim,float elevation,Vec3& out) {
 }
 struct TentacleOutput {
     bool grab=false, throwObject=false, slash=false;
-    bool buttonThrow=false, ownsThrowClick=false;
+    bool buttonThrow=false, tapThrow=false, ownsThrowClick=false;
     Vec3 throwVelocity{},throwAim{}; // powered stroke and controller aim, frozen at release
     bool leftButton=false, rightButton=false, ownsRightStick=false;
     float slashX=0,slashY=0;
@@ -335,6 +335,7 @@ struct Tentacles {
     double lastTime=-1,leftUntil=0,throwAt=0,recentMotion=-10;
     double slashStart=-10,lastSlash=-10;
     double grabAt=-10,ignoreFeedbackUntil=0;
+    double tapAt=-10; // second grip press on an object the game already holds
     float strokeX=0,strokeY=0;
     Vec3 slashTravel{};
     Vec3 grabPosition{};
@@ -350,7 +351,7 @@ struct Tentacles {
     TentacleOutput Update(bool context,bool pause,bool leftValid,bool rightValid,
         float leftGrip,float rightGrip,Vec3 leftPosition,Vec3 leftVelocity,
         Vec3 rightVelocity,double time,GrabFeedback feedback=GrabFeedback::Unknown,Vec3 leftAim={},bool allowDeferredGrab=false,
-        bool aimThrowPressed=false,bool aimThrowAllowed=false) {
+        bool aimThrowPressed=false,bool aimThrowAllowed=false,bool tapThrowAllowed=false) {
         TentacleOutput out;
         const bool aimThrowEdge=aimThrowPressed && !aimThrowDown;
         aimThrowDown=aimThrowPressed;
@@ -361,7 +362,7 @@ struct Tentacles {
         const bool clockOK=std::isfinite(time) && (lastTime<0 || (dt>=0 && dt<=.15));
         lastTime=time;
         if(!context || pause || paused || !clockOK) {
-            aimThrowConsumed=false;
+            aimThrowConsumed=false;tapAt=-10;
             leftArmed=leftDown=holdingIntent=rightArmed=rightDown=rightReady=false;
             leftUntil=throwAt=0; recentMotion=slashStart=lastSlash=-10;
             slashTravel={};
@@ -372,6 +373,7 @@ struct Tentacles {
             return out;
         }
         if(!leftValid) {
+            tapAt=-10;
             leftArmed=leftDown=holdingIntent=false; leftUntil=throwAt=0; recentMotion=-10;
             grabAt=-10; ignoreFeedbackUntil=0;
             awaitingThrowAck=deferredGrab=false;
@@ -408,6 +410,7 @@ struct Tentacles {
                     // acquisition grace. Never infer a retry from the first hold.
                     deferredGrab=true;
                 }
+                tapAt=!out.grab && holdingIntent && feedback==GrabFeedback::Busy ? time : -10;
                 grabPosition=leftPosition; recentMotion=-10;
                 recentVelocity=pendingThrowVelocity={};
                 pendingThrowAim={}; throwStroke.Reset();
@@ -437,7 +440,15 @@ struct Tentacles {
                 // A second press throws. Always expose a neutral gap to engine polls.
                 throwAt=(time>leftUntil+.08 ? time:leftUntil+.08);
                 pendingThrowVelocity=stroke; pendingThrowAim=strokeAim;
+            } else if(tapThrowAllowed && leftArmed && leftDown && !down && holdingIntent && !throwAt &&
+                      feedback==GrabFeedback::Busy && !awaitingThrowAck &&
+                      time-tapAt<=.35 && time>=leftUntil+.08) {
+                // The stock prompt: press the grab button again to throw. A short
+                // press without a swing; a long one stays a swing in progress.
+                out.tapThrow=true;throwAt=time;
+                pendingThrowVelocity={};pendingThrowAim=leftAim;
             }
+            if(!down)tapAt=-10;
             leftDown=leftArmed && down;
             if(throwAt && time>=throwAt) {
                 out.throwObject=true; leftUntil=time+.12; throwAt=0; holdingIntent=false;
