@@ -111,11 +111,17 @@ public:
 // The main menu opens with no item selected: one step down selects the first,
 // up walks through hidden items. Take that step once per game start, unless the
 // player moves first. While the laser is on the menu it selects, so wait.
+// Two short steps: the menu spends the first one on leaving mouse mode.
 class FirstItem {
     uint64_t since_=0,pressed_=0;bool done_=false;
 public:
     bool Update(uint64_t now,bool menu,bool player,bool laser) {
-        if(pressed_)return now-pressed_<120;
+        if(pressed_) {
+            const uint64_t t=now-pressed_;
+            if(t<120)return true;
+            if(!menu || player || laser)pressed_=0; // no second step over the player's own choice
+            return pressed_ && t>=320 && t<440;
+        }
         if(done_)return false;
         if(!menu){since_=0;return false;}
         if(player){done_=true;return false;}

@@ -588,8 +588,8 @@ static void SelectFirstMenuItem(XINPUT_GAMEPAD& gp) {
     const bool player=(gp.wButtons&(XINPUT_GAMEPAD_DPAD_UP|XINPUT_GAMEPAD_DPAD_DOWN)) || std::abs(int(gp.sThumbLY))>8000;
     const bool down=first.Update(GetTickCount64(),NativeVrMenuFlags()==d2vr_action_movies::Main && !g_vrSettings.Open(),
         player,ControllerMenuConfirmReady());
-    if(down)gp.sThumbLY=-32767; // this menu ignored a D-pad pulse; it follows the stick
-    if(down && !was)Log("[MenuFirstItem] one stick step down in the main menu");
+    if(down)gp.sThumbLY=-32767;
+    if(down && !was)Log("[MenuFirstItem] stick step down in the main menu");
     was=down;
 }
 

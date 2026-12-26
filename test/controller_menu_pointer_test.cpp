@@ -29,12 +29,18 @@ static XINPUT_GAMEPAD Confirm(BYTE trigger,WORD buttons=0){
 }
 static bool FirstItemTest() {
     using d2vr_flash_cursor::FirstItem;
-    FirstItem a; // title, then the menu: one 120 ms press after 800 ms, never again
+    FirstItem a; // title, then the menu: two 120 ms steps after 800 ms, never again
     bool ok=!a.Update(1000,false,true,false) && !a.Update(2000,true,false,false) && !a.Update(2799,true,false,false) &&
-        a.Update(2800,true,false,false) && a.Update(2919,true,false,false) && !a.Update(2920,true,false,false) &&
+        a.Update(2800,true,false,false) && a.Update(2919,true,false,false) && !a.Update(2920,true,false,false) && !a.Update(3119,true,false,false) &&
+        a.Update(3120,true,false,false) && a.Update(3239,true,false,false) && !a.Update(3240,true,false,false) &&
         !a.Update(9000,false,false,false) && !a.Update(10000,true,false,false) && !a.Update(12000,true,false,false);
     FirstItem b; // the player was first
     ok=ok && !b.Update(1000,true,false,false) && !b.Update(1500,true,true,false) && !b.Update(9000,true,false,false);
+    for(int k=0;k<3;++k) { // navigation, laser or a closed menu between the steps drops the second one
+        FirstItem d;
+        ok=ok && !d.Update(1000,true,false,false) && d.Update(1800,true,false,false) &&
+            !d.Update(2000,k!=2,k==0,k==1) && !d.Update(2150,true,false,false) && !d.Update(9000,true,false,false);
+    }
     FirstItem c; // the laser owns the selection until it leaves
     return ok && !c.Update(1000,true,false,true) && !c.Update(5000,true,false,true) && !c.Update(5500,true,false,false) && c.Update(5800,true,false,false);
 }
