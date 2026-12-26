@@ -19,7 +19,7 @@ inline bool HeadMovement(const XrPosef& reference,const XrPosef& head,float& x,f
 // Direction preview, not a collision query or impact marker. The synthetic
 // endpoint plane is perpendicular to the actual firearm aim, eight metres out.
 inline bool WeaponBeam(const XrPosef& aim,const XrPosef& head,XrSpace space,
-                       XrPosef& pose,XrExtent2Df& size) {
+                       XrPosef& pose,XrExtent2Df& size,bool fromBarrel=false) {
     double q[4];if(!space||!d2vr_menu::detail::Pose(aim,q))return false;
     const auto f=d2vr_menu::detail::Rotate(q,{0,0,-8});
     d2vr_menu::Surface surface;surface.identity=surface.frame=1;surface.space=space;
@@ -27,6 +27,17 @@ inline bool WeaponBeam(const XrPosef& aim,const XrPosef& head,XrSpace space,
     surface.pose.position.y+=float(f.y);surface.pose.position.z+=float(f.z);
     surface.width=surface.height=1;surface.cursor={0,0,1,1};
     d2vr_menu::Aim ray;ray.frame=1;ray.space=space;ray.tracked=ray.menu=true;ray.pose=aim;
+    if(fromBarrel) {
+        // The barrel is about 6 cm above the controller ray (measured in both
+        // eyes on two pistols). Start there, but keep the same end point: the
+        // shot still follows the controller ray.
+        constexpr double up=.06,ahead=.08;
+        const auto o=d2vr_menu::detail::Rotate(q,{0,up,-ahead});
+        ray.pose.position.x+=float(o.x);ray.pose.position.y+=float(o.y);ray.pose.position.z+=float(o.z);
+        const double half=-.5*std::atan2(up,8-ahead),s=std::sin(half),c=std::cos(half);
+        const auto& a=aim.orientation; // aim * pitch down
+        ray.pose.orientation={float(a.w*s+a.x*c),float(a.y*c+a.z*s),float(a.z*c-a.y*s),float(a.w*c-a.x*s)};
+    }
     return d2vr_settings::Laser(surface,ray,head,pose,size);
 }
 // Finite direction marker, not a native collision/impact result. It shares

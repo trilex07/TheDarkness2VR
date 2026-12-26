@@ -228,6 +228,7 @@ static bool g_throwHeadAim=true; // [Input] ThrowHeadAim: without gaze, throws f
 static bool g_throwStrokeFallback=false; // [Input] ThrowStrokeFallback: untargeted throw follows the swing (old) instead of aim
 static float g_throwTargetConeDeg=5.f;    // [Input] ThrowTargetConeDeg: target assist cone around aim, 0 = no target snap
 static bool g_deferredGripRetry=false; // [Input] DeferredGripRetry, protected path only
+static bool g_laserFromBarrel=false; // [VRSettings] LaserFromBarrel: the beam starts at the barrel, same end point
 static bool g_tentacleTapThrow=false; // [Input] TentacleTapThrow: a second short grip press throws a held prop
 static std::atomic<bool> g_tentacleButtonThrow{false},g_tentacleControllerGuide{false};
 static bool g_throwSolverFailElevation=false; // [Input] ThrowSolverFailElevation, default OFF
@@ -1011,6 +1012,8 @@ void LoadConfig() {
     g_deferredGripRetry = GetPrivateProfileIntA("Input", "DeferredGripRetry", 0, chosenIni) != 0;
     g_tentacleTapThrow = GetPrivateProfileIntA("Input", "TentacleTapThrow", 0, chosenIni) != 0;
     Log("[TentacleTapThrow] enabled=%d",int(g_tentacleTapThrow));
+    g_laserFromBarrel = GetPrivateProfileIntA("VRSettings", "LaserFromBarrel", 0, chosenIni) != 0;
+    Log("[LaserFromBarrel] enabled=%d",int(g_laserFromBarrel));
     Log("[DeferredGripRetry] enabled=%d; new edge only, native650ms grace retained",int(g_deferredGripRetry));
     g_throwSolverFailElevation = GetPrivateProfileIntA("Input", "ThrowSolverFailElevation", 0, chosenIni) != 0;
     g_gazeThrow = GetPrivateProfileIntA("EyeTracking", "GazeThrow", 1, chosenIni) != 0;

@@ -17,7 +17,7 @@ static void AppendWeaponLaserLayers(const XrCompositionLayerBaseHeader** layers,
         visible[h]=CopyProtectedWeaponHandPose(owner.camera,h,aim) &&
             (g_vrSettings.Options().weaponLaser==2 ?
                 d2vr_gameplay::WeaponDot(aim,head,g_xrSpace,poses[h],sizes[h]):
-                d2vr_gameplay::WeaponBeam(aim,head,g_xrSpace,poses[h],sizes[h]));
+                d2vr_gameplay::WeaponBeam(aim,head,g_xrSpace,poses[h],sizes[h],g_laserFromBarrel));
     }
     if(!visible[0]&&!visible[1])return;
     XrCompositionLayerQuad texture{XR_TYPE_COMPOSITION_LAYER_QUAD};

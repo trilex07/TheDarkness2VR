@@ -25,6 +25,7 @@ static struct {
     bool Render(XrCompositionLayerQuad& q,bool solid){++renders;CHECK(solid);
         q={XR_TYPE_COMPOSITION_LAYER_QUAD};q.subImage.swapchain=(XrSwapchain)2;return rendered;}
 } g_weaponLaserRenderer;
+static bool g_laserFromBarrel=false;
 #include "../src/weapon_laser.inl"
 int main(){
     for(unsigned mode:{1u,2u})for(unsigned bits=0;bits<1024;++bits)for(unsigned limit=1;limit<=3;++limit){
@@ -67,6 +68,17 @@ int main(){
             CHECK(d2vr_menu::detail::Pose(beam,q));
             const auto axis=d2vr_menu::detail::Rotate(q,{0,1,0});
             CHECK(axis.x*ray.x+axis.y*ray.y+axis.z*ray.z>.99999);
+        }
+        if(d2vr_gameplay::WeaponBeam(aim,head,g_xrSpace,beam,bs,true)) {
+            // starts at the barrel, ends at the unchanged eight-metre point
+            CHECK(d2vr_menu::detail::Pose(beam,q));
+            const auto half=d2vr_menu::detail::Rotate(q,{0,bs.height*.5,0});
+            double hq[4];CHECK(d2vr_menu::detail::Pose(aim,hq));
+            const auto start=d2vr_menu::detail::Rotate(hq,{0,.06,-.08});
+            const double end[3]={beam.position.x+half.x-aim.position.x-ray.x*8,beam.position.y+half.y-aim.position.y-ray.y*8,beam.position.z+half.z-aim.position.z-ray.z*8};
+            const double begin[3]={beam.position.x-half.x-aim.position.x-start.x,beam.position.y-half.y-aim.position.y-start.y,beam.position.z-half.z-aim.position.z-start.z};
+            CHECK(std::sqrt(end[0]*end[0]+end[1]*end[1]+end[2]*end[2])<.0025);
+            CHECK(std::sqrt(begin[0]*begin[0]+begin[1]*begin[1]+begin[2]*begin[2])<.0205);
         }
     }
     XrPosef invalid{{0,0,0,0},{0,0,0}},good{{0,0,0,1},{0,0,0}},out{};
