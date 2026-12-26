@@ -1,4 +1,5 @@
 // camera_shake_source.inl - remove first-person camera shake at its native source (heap only).
+#include "vest_signal.h"
 //
 // Static evidence (EXE D46BB6CB...4EC1, docs/research/darkness2-camera-shake-20261101.md):
 //  * class 00FDF170 owns procedural blocks +8C0 (mViewShake), +910 (mRumbleShake),
@@ -96,6 +97,7 @@ static void ObserveCameraDamage(DWORD avatar,ULONGLONG now) {
     const auto oldHealth=damage.health;
     damage.Observe(haveHealth?avatar:0,health,now);
     if(damage.until!=previous) {
+        if(damage.until) trilex_vest::cue(L"Local\\Trilex.Vest.v1.Darkness2", 110, false);
         g_cameraDamageRumbleUntil.store(damage.until,std::memory_order_release);
         if(damage.until)Log("[CameraDamageRumble] avatar=%08lX health=%u->%u duration=100ms event=%llu",
             avatar,oldHealth,damage.health,damage.until);
