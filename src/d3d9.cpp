@@ -238,6 +238,7 @@ float g_gazeThrowAssist=1.f;     // [EyeTracking] GazeThrowAssist (percent): gaz
 bool g_gazeMenu=false;            // [EyeTracking] GazeMenu: menu cursor follows the gaze (experimental, off: user 01:01)
 bool g_gazeWheel=true;            // [EyeTracking] GazeWheel: weapon wheel item under the gaze is selected
 bool g_gazeMenuForceCursor=true;  // [EyeTracking] GazeMenuForceCursor: put the top Flash movie in cursor mode while gazing
+bool g_dlssSkipCutscenes=false; // [Render] DlssSkipCutscenes: no DLSS/DLAA on the cinema and menu screen
 bool g_menuFirstItem=false; // [Input] MenuFirstItem: the main menu opens with its first item selected
 bool g_menuLaserClick=true; // [Input] MenuLaserClick: menu trigger clicks under the laser; 0 = pad A
 bool g_nativeFlashRayCursor=true; // [Input] NativeFlashRayCursor: submitted menu -> native Flash event
@@ -1023,6 +1024,7 @@ void LoadConfig() {
     g_gazeThrow = GetPrivateProfileIntA("EyeTracking", "GazeThrow", 1, chosenIni) != 0;
     g_gazeThrowAssist = std::min(100u,GetPrivateProfileIntA("EyeTracking", "GazeThrowAssist", 100, chosenIni))*.01f;
     g_gazeMenu = GetPrivateProfileIntA("EyeTracking", "GazeMenu", 0, chosenIni) != 0;
+    g_dlssSkipCutscenes = GetPrivateProfileIntA("Render", "DlssSkipCutscenes", 0, chosenIni) != 0;
     g_menuFirstItem = GetPrivateProfileIntA("Input", "MenuFirstItem", 0, chosenIni) != 0;
     g_menuLaserClick = GetPrivateProfileIntA("Input", "MenuLaserClick", 1, chosenIni) != 0;
     g_nativeFlashRayCursor = GetPrivateProfileIntA("Input", "NativeFlashRayCursor", 1, chosenIni) != 0;
@@ -7016,7 +7018,12 @@ void SubmitXR(IDirect3DDevice9* dev) {
             const int rightIdx = (g_stereoDebugMode == 4) ? 0 : 1;
             ID3D11Texture2D* submitted[2]={g_eyeCache[leftIdx],g_eyeCache[rightIdx]};
             ID3D11Texture2D* dlssOut[2]{};
-            const bool dlssProcessed=DlssEyeActive() && DlssEyeProcess(submitted[0],submitted[1],dlssOut);
+            // The game moves the camera in a cutscene, while the DLSS guides follow the
+            // head: history lands in the wrong place and ghosts. Its history restarts after.
+            const bool dlssSkipped=g_dlssSkipCutscenes && cinema && DlssEyeActive();
+            static bool wasSkipped=false;
+            if(dlssSkipped!=wasSkipped){wasSkipped=dlssSkipped;Log("[DLSS] cutscene or menu screen: DLAA %s",dlssSkipped?"paused":"resumed");}
+            const bool dlssProcessed=!dlssSkipped && DlssEyeActive() && DlssEyeProcess(submitted[0],submitted[1],dlssOut);
             if(dlssProcessed) {
                 submitted[0]=dlssOut[0]; submitted[1]=dlssOut[1];
             }
@@ -8153,7 +8160,8 @@ static void BeginTrackedFrame() {
             g_perEyeCropX[e]=g_perEyeCropY[e]=1/(1+g_edgeCrop);
 #endif
     }
-    LatchDlssFrameJitter(g_in3DGameplayMode && g_submitMode == 4 && g_stereoMode == 1,
+    LatchDlssFrameJitter(!(g_dlssSkipCutscenes && g_presentedCinemaMode.load(std::memory_order_acquire)!=d2vr_cinema::Mode::Gameplay) &&
+        g_in3DGameplayMode && g_submitMode == 4 && g_stereoMode == 1,
                          g_eyeCacheW ? g_eyeCacheW : g_scW, g_eyeCacheH ? g_eyeCacheH : g_scH);
     g_frameEyeParamsValid=false;
     for(int e=0;e<2;++e) g_frameEyeParams[e]=BuildEyeParams(e);
