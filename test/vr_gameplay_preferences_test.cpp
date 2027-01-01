@@ -45,6 +45,11 @@ int main(){
     {
         auto& o=g_vrSettings.Options();
         using F=Preferences::Feedback;
+        CHECK(o.physicalReload==txvr::reload::Mode::Off);
+        for(unsigned mode:{1u,2u,0u}) {
+            ApplyVrSettingsAction(Action::ReloadMode);
+            o={};LoadVrPreferences(g_activeIni);CHECK(unsigned(o.physicalReload)==mode);
+        }
         CHECK(o.holsters==txvr::holsters::Mode::Off);
         for(unsigned mode:{1u,2u,0u}) {
             ApplyVrSettingsAction(Action::HolsterMode);

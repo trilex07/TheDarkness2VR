@@ -1,5 +1,5 @@
 {
-  "version": "0.4.0",
+  "version": "0.5.0",
   "sha256_lf": {
     "tx_eye.h": "6deea002f6b8b37c8a09f3cde941f234538a26abd4840f925d41b993ec69e4fd",
     "tx_eye_status.h": "48ad185ca2f32eed71a0465c6c2740427c751b67107cf3db01b03262d11c422d",
@@ -7,6 +7,7 @@
     "txvr_gaze_trim.h": "187b8d92682ead3f4be842ab3381e972e2d570b98bae75e093c5fee7da66142a",
     "txvr_hands.h": "d7ea0a50e32f62f9cea6f65834fc540b4a01bad403485ccf64bbbf53540e2c34",
     "txvr_holsters.h": "c5b49283468ce81e9263149ee7ab425dc7292fd889e8eebebc51c0f67b1ecc8a",
+    "txvr_reload.h": "91633955ddf1ff029436540b4709b646649002472568102569a47b92348de1a1",
     "txvr_reticle.h": "eaacf14c8ef4e653c0be6b28025f5536640344903acd4e38efc32d0538f3e59e",
     "txvr_wheel.h": "6da931581de68558b2325804795e216367680c6ea910745217333f092d8a32b9"
   }

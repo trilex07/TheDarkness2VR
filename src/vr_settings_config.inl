@@ -36,6 +36,8 @@ static void LoadVrPreferences(const char* ini) {
     const unsigned legacyLaser=GetPrivateProfileIntA("VRSettings","WeaponLaser",0,ini)!=0;
     o.weaponLaser=GetPrivateProfileIntA("VRSettings","AimIndicator",legacyLaser,ini);
     if(o.weaponLaser>2)o.weaponLaser=0;
+    const unsigned reloadMode=GetPrivateProfileIntA("VRSettings","PhysicalReload",0,ini);
+    o.physicalReload=txvr::reload::Mode(reloadMode<3?reloadMode:0);
     const unsigned layout=GetPrivateProfileIntA("VRSettings","Holsters",0,ini);
     o.holsters=txvr::holsters::Mode(layout<3?layout:0);
     char fitLine[128]{};
@@ -106,6 +108,9 @@ static void ApplyVrSettingsAction(d2vr_settings::Action action) {
     if(action==Action::None)return;
     auto& o=g_vrSettings.Options();const auto previous=o;bool ok=true;
     switch(action) {
+    case Action::ReloadMode:
+        o.physicalReload=txvr::reload::Mode((unsigned(o.physicalReload)+1)%3);
+        ok=VrWrite("PhysicalReload",unsigned(o.physicalReload));break;
     case Action::HolsterMode:
         o.holsters=txvr::holsters::Mode((unsigned(o.holsters)+1)%3);
         ok=VrWrite("Holsters",unsigned(o.holsters));break;

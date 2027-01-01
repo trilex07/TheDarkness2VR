@@ -183,6 +183,8 @@ struct WeaponLoadoutSample {
     DWORD object[3]{};   // saved weapon objects (identity changes -> re-probe)
     DWORD type[3]{};     // object+4: same value = same weapon model (headset 23:20)
     int slotAmmo[3]{-1,-1,-1}; // rounds in the magazine (gun+0xA48, native getter 0x6E8020)
+    int capacity[2]{-1,-1};
+    DWORD held[2]{};
     int handAmmo[2]{-1,-1};    // same for the gun in native hand 0 (right) / 1 (left)
     int handReserve[2]{-1,-1}; // native ammo-resource pool, excluding loaded magazine
     int maxAmmo[3]{};          // largest magazine count seen for that weapon type this run
@@ -194,7 +196,7 @@ static ULONGLONG g_weaponLoadoutTime=0;
 
 // Native gun v148: magazine, capacity, reserve outputs; thiscall RET0C.
 // Read only on the existing owner-checked CaptureNativeGameplay thread.
-static void CaptureHandAmmo(BYTE* gun,int& magazine,int& reserve) {
+static void CaptureHandAmmo(BYTE* gun,int& magazine,int& reserve,int& maximum) {
     static int verified=-1;
     if(verified<0) {
         verified=d2vr_native_clone::MatchesDigest(reinterpret_cast<void*>(0xBD2010),0xB9,
@@ -205,6 +207,7 @@ static void CaptureHandAmmo(BYTE* gun,int& magazine,int& reserve) {
     int rounds=-1,capacity=-1,pool=-1;
     using Read=void(__thiscall*)(BYTE*,int*,int*,int*);
     reinterpret_cast<Read>(0xBD2010)(gun,&rounds,&capacity,&pool);
+    maximum=capacity>0 && capacity<1000 ? capacity:-1;
     magazine=rounds>=0 && rounds<1000 ? rounds:-1;
     reserve=pool>=0 && pool<10000 ? pool:-1;
 }
@@ -234,7 +237,8 @@ static void CaptureWeaponLoadout(BYTE* inventory) {
             auto gun=**(BYTE***)(inventory+0xB0+12*hand);
             const int native=gun ? *(int*)(gun+0xD4) : 8;
             if(gun && *(DWORD*)gun==0x1010E30) {
-                CaptureHandAmmo(gun,s.handAmmo[hand],s.handReserve[hand]);
+                s.held[hand]=DWORD(uintptr_t(gun));
+                CaptureHandAmmo(gun,s.handAmmo[hand],s.handReserve[hand],s.capacity[hand]);
             }
             int canonical=native==8 ? d2vr_wheel::kSlotEmpty : d2vr_wheel::kSlotOther;
             for(int slot=0;slot<3;++slot) if(native==ids[slot]) canonical=slot;
@@ -301,11 +305,11 @@ static void CaptureWeaponLoadout(BYTE* inventory) {
     }
 }
 // The sample is refreshed by the renderer and briefly goes stale; accept up to 1 s.
-static bool CopyWeaponLoadout(WeaponLoadoutSample& out) {
+static bool CopyWeaponLoadout(WeaponLoadoutSample& out,ULONGLONG maxAge=1000) {
     AcquireSRWLockShared(&g_weaponLoadoutLock);
     out=g_weaponLoadout; const ULONGLONG time=g_weaponLoadoutTime;
     ReleaseSRWLockShared(&g_weaponLoadoutLock);
-    return out.loadout.valid && time && GetTickCount64()-time<1000;
+    return out.loadout.valid && time && GetTickCount64()-time<maxAge;
 }
 
 // ------------------------------------------------------------- display
@@ -520,7 +524,7 @@ static void PollHolsters(const XINPUT_GAMEPAD& gp,const d2vr_wheel::Loadout& loa
     const auto& hand=g_hands[1];
     NativeGameplaySample owner;
     constexpr auto tracking=XR_VIEW_STATE_POSITION_TRACKED_BIT|XR_VIEW_STATE_ORIENTATION_TRACKED_BIT;
-    if(mode==Mode::Off || !g_inputContext || g_wheelGate.down || g_wheelGate.open ||
+    if(mode==Mode::Off || g_physicalReload.busy() || !g_inputContext || g_wheelGate.down || g_wheelGate.open ||
        !loadout.valid || !g_haveViews || (g_trackedFrame.flags&tracking)!=tracking ||
        !hand.gripValid || !(hand.squeeze<.25f) || !(g_hands[0].squeeze<.25f) ||
        gp.wButtons || gp.bRightTrigger>=30 || gp.bLeftTrigger>=30 ||
@@ -539,6 +543,7 @@ static void PollHolsters(const XINPUT_GAMEPAD& gp,const d2vr_wheel::Loadout& loa
     if(event.ready!=Slot::None)g_holsterCueUntil=now+55;
     if(event.draw!=Slot::None)Log("[Holster] draw slot=%d request=%d",int(event.draw),int(g_holsters.owns));
 }
+#include "physical_reload.inl"
 static void ApplyWeaponWheel(XINPUT_GAMEPAD& gp) {
     // Native action movies own their original controls. Cancel queued equip
     // pulses as well as an open wheel before forwarding any choices.
@@ -681,6 +686,7 @@ static void ApplyMenuTriggerConfirm(XINPUT_GAMEPAD& gp) {
 }
 
 static void ResetWeaponWheelInput() {
+    StopPhysicalReload();
     if(g_wheelGate.open) CloseWheels(false);
     g_holsters.cancel(g_wheelEquip);g_holsterCueUntil=0;
     g_wheelGate.Reset(); g_stickFlick.Reset(); g_wheelAllowed=g_inputContext=false;

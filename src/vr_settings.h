@@ -6,6 +6,7 @@
 #include "txvr_reticle.h"
 #include "hand_fit.h"
 #include "txvr_holsters.h"
+#include "txvr_reload.h"
 
 namespace d2vr_settings {
 constexpr int Width=640,Height=360;
@@ -41,7 +42,7 @@ enum class Action {None,NisToggle,NisLess,NisMore,Supersample,Voice,Text,HeadRel
     TentacleControllerGuide,TentacleButtonThrow,
     TxrfgFrameGen,TxrfgCrossGpu,DlssToggle,DlssPreset,DlssJitter,TxrfgRestore,
     LeftHanded,SwapSticks,ScreenHeight,ScreenDistance,DotSize,DotBrightness,DotColor,StartCalibration,
-    CapturePoint,ResetCalibration,CancelCalibration,FitMinus,FitPlus,FitReset,HolsterMode};
+    CapturePoint,ResetCalibration,CancelCalibration,FitMinus,FitPlus,FitReset,HolsterMode,ReloadMode};
 // Flat menu and cinema screen, in centimetres: height against the eyes, distance from them.
 inline int NextScreenHeight(int cm) {
     constexpr int steps[]={0,-10,-20,-30,-40,20,10};
@@ -71,6 +72,7 @@ struct Preferences {
     unsigned weaponLaser=0; // 0 Off, 1 Laser, 2 Dot; legacy WeaponLaser INI is fallback only
     txvr::Reticle dot{};
     txvr::hands::Profile fit{};
+    txvr::reload::Mode physicalReload=txvr::reload::Mode::Off;
     txvr::holsters::Mode holsters=txvr::holsters::Mode::Off;
     unsigned fitRole=1,fitRow=0;
     txvr::Calibration calibration{};
@@ -84,7 +86,8 @@ inline Rect ScreenRect(bool distance){return {distance?324:24,230,292,34};}
 inline Rect ControlRect(unsigned i){return {24,116+int(i)*32,592,30};}
 // The first two control rows hold two settings each; the right part is narrower.
 inline Rect HalfRect(const Rect& r,bool right){return {right?r.x+348:r.x,r.y,right?r.w-348:340,r.h};}
-constexpr Rect HolsterEntry{24,276,150,48},HolsterToggle{24,70,592,46};
+constexpr Rect ReloadEntry{158,276,164,48};
+constexpr Rect HolsterEntry{24,276,126,48},HolsterToggle{24,70,592,46};
 constexpr Rect FitEntry{330,276,138,48},FitRole{24,10,295,44},FitReset{328,10,142,44},FitBack{480,10,136,44};
 inline Rect FitStep(unsigned row,bool plus){return {plus?532:24,65+int(row)*42,84,38};}
 constexpr Rect AimRect{206,10,148,44};
@@ -211,6 +214,13 @@ public:
         if(!InputPointer(aim))return Action::None;
         if(entry_){Toggle(entryHead_,surface_.space);return Action::None;}
         const auto hit=pointer_.hit;
+        if(preferences_.page==4 && ReloadEntry.Contains(hit.x,hit.y)){
+            preferences_.page=8;++preferences_.revision;return Action::None;
+        }
+        if(preferences_.page==8) {
+            if(FitBack.Contains(hit.x,hit.y)){preferences_.page=4;++preferences_.revision;return Action::None;}
+            return HolsterToggle.Contains(hit.x,hit.y)?Action::ReloadMode:Action::None;
+        }
         if(preferences_.page==4 && HolsterEntry.Contains(hit.x,hit.y)){
             preferences_.page=7;++preferences_.revision;return Action::None;
         }

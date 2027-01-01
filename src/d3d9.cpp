@@ -4461,6 +4461,12 @@ struct GestureState {
 };
 static GestureState g_gestures;
 static ULONGLONG g_holsterCueUntil=0;
+static txvr::reload::Motion g_physicalReload;
+static ULONGLONG g_reloadCueUntil=0,g_reloadPressUntil=0;
+static std::atomic<unsigned> g_reloadMarker{0};
+static void StopPhysicalReload(){
+    g_physicalReload.reset();g_reloadPressUntil=g_reloadCueUntil=0;g_reloadMarker.store(0);
+}
 static d2vr_input::HeartPull g_heartPull;
 static d2vr_input::Tentacles g_tentacles;
 static void CancelGripHaptic(int hand) {
@@ -4520,7 +4526,7 @@ static void ResetPoseInput() {
     g_protectedGrips={};
     g_protectedRightTentacle={};
 #endif
-    g_gestures={}; g_heartPull={}; g_recenterChord={}; g_triangleRecenter={}; g_objectiveButton={}; g_tentacles={};
+    StopPhysicalReload();g_gestures={}; g_heartPull={}; g_recenterChord={}; g_triangleRecenter={}; g_objectiveButton={}; g_tentacles={};
     g_tentacleAimVisible=false; g_aimMarkerValid[0]=g_aimMarkerValid[1]=false;
     ResetNativeAim();
     for(auto& hand:g_hands) { hand.valid=hand.gripValid=hand.aimValid=false; hand.flags=0; hand.squeeze=0; hand.motion={}; }
@@ -5053,11 +5059,13 @@ static void PublishAdaptiveTriggers(const XINPUT_GAMEPAD* gp, bool focused) {
             haptic = combineGripHaptic(haptic, GripHaptic{0.65f,80.f,100000000ull});
         if (active && vibratingShot && (nativeShots || !handReloading))
             haptic = combineGripHaptic(haptic, nativeShots ? shot : weaponHaptic(kinds[hand],true,held));
+        const bool reloadCue=hand==0 && now<g_reloadCueUntil;
+        if(reloadCue)haptic=combineGripHaptic(haptic,GripHaptic{.35f,125.f,60000000ull});
         const bool holsterCue=hand==1 && now<g_holsterCueUntil;
         if(holsterCue)haptic=combineGripHaptic(haptic,GripHaptic{.32f,110.f,55000000ull});
         // Each confirmed shot, damage pulse or tentacle cue can renew its own haptic.
         const std::uint64_t identity=(std::uint64_t(std::uint32_t(nativeShots?serial:fireSince[hand]))<<8)
-            | (holsterCue?0x8000000000000000ull:0ull) | static_cast<unsigned char>(cues[hand]) | ((damage ? damageUntil : 0)<<40);
+            | ((holsterCue || reloadCue)?0x8000000000000000ull:0ull) | static_cast<unsigned char>(cues[hand]) | ((damage ? damageUntil : 0)<<40);
         const bool continuous=(shakeRumble>0.05f) || (!nativeShots && pulled &&
             (kinds[hand]==Firearm::Automatic || kinds[hand]==Firearm::Smg || kinds[hand]==Firearm::Rifle));
         ApplyGripHaptic(int(controller), active ? haptic : GripHaptic{},identity,continuous);
@@ -5493,6 +5501,7 @@ bool SyncOpenXRGamepad(XINPUT_STATE* out) {
     PublishProtectedHandPoses();
 #endif
     gp.wButtons |= GestureButtons(gp);
+    PollPhysicalReload(gp,focused);
 #ifdef D2VR_MATCHED_CAPTURE
     if(!g_protectedGestureActions)
 #endif
@@ -6869,7 +6878,7 @@ void SubmitXR(IDirect3DDevice9* dev) {
     }
 
     const XrCompositionLayerBaseHeader* layers[8] = { nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr };
-    XrCompositionLayerQuad wheelQuads[5]{};
+    XrCompositionLayerQuad wheelQuads[6]{};
     XrCompositionLayerQuad weaponLaserQuads[2]{};
     XrCompositionLayerQuad menuLaserQuads[2]{};
     XrCompositionLayerQuad cinemaEyes[2]{};

@@ -105,6 +105,20 @@ struct VrSettingsRenderer {
         };
         if(entry) {
             if(!Text(210,24,L"VR settings"))return false;
+        } else if(options.page==8) {
+            using Mode=txvr::reload::Mode;
+            const auto mode=options.physicalReload;
+            if(!Text(24,18,tr(L"Prze\u0142adowanie",L"Physical reload")) || !button(FitBack,tr(L"Powr\u00f3t",L"Back")) ||
+               !button(HolsterToggle,mode==Mode::Manual?tr(L"Tryb: r\u0119czny",L"Mode: Manual"):
+                   mode==Mode::Assisted?tr(L"Tryb: uproszczony",L"Mode: Assisted"):tr(L"Tryb: wy\u0142\u0105czone",L"Mode: Off"),mode!=Mode::Off) ||
+               !SmallText(24,128,tr(L"U\u017cyj wolnej r\u0119ki. Pu\u015b\u0107 spusty i przyciski chwytu.",L"Use your free hand. Release both triggers and grips.")) ||
+               !SmallText(24,154,tr(L"1. R\u0119czny: dotknij do\u0142u magazynka i poci\u0105gnij w d\u00f3\u0142 o 10 cm.",L"1. Manual: touch the magazine base and pull down 10 cm.")) ||
+               !SmallText(24,180,tr(L"2. Zatrzymaj d\u0142o\u0144 przy pasie po swojej stronie. Wsu\u0144 magazynek od do\u0142u.",L"2. Pause at your belt on the free side. Insert from below.")) ||
+               !SmallText(24,206,tr(L"3. R\u0119czny, pusta bro\u0144: cofnij zamek lub cz\u00f3\u0142enko o 9 cm.",L"3. Manual, empty gun: pull the slide or pump back 9 cm.")) ||
+               !SmallText(24,232,tr(L"Strzelba z magazynkiem rurowym: pomi\u0144 krok 1.",L"Tube-fed shotgun: skip step 1.")) ||
+               !SmallText(24,258,tr(L"Tryb uproszczony: tylko krok 2. Przycisk nadal dzia\u0142a.",L"Assisted mode uses step 2 only. The reload button still works.")) ||
+               !SmallText(24,313,options.failed?tr(L"B\u0142\u0105d zapisu",L"Could not save settings"):
+                   tr(L"Wymaga aktywnego ko\u0142a broni i jednej broni w d\u0142oni.",L"Requires the weapon wheel and a single equipped firearm.")))return false;
         } else if(options.page==7) {
             using Mode=txvr::holsters::Mode;
             const auto layout=options.holsters;
@@ -213,7 +227,8 @@ struct VrSettingsRenderer {
                     options.feedback==F::Saved?tr(L"Zapisano korekt\u0119",L"Gaze trim saved"):
                     options.feedback==F::Reset?tr(L"Wyzerowano korekt\u0119",L"Gaze trim reset"):
                     tr(L"Wybierz punkt w Sterowaniu.",L"Select Dot in Controls to see it in game.");
-                if(!button(HolsterEntry,tr(L"Kabury",L"Holsters")) ||
+                if(!button(ReloadEntry,tr(L"Prze\u0142aduj",L"Reload")) ||
+                   !button(HolsterEntry,tr(L"Kabury",L"Holsters")) ||
                    !SmallText(24,341,msg) || !button(FitEntry,tr(L"D\u0142onie",L"Hands")))return false;
             } else {
                 const auto tc=d2vr_txfg::LoadLive();

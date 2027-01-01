@@ -94,13 +94,14 @@ struct QuadAtlas {
 };
 static QuadAtlas g_wheelAtlas("WeaponWheel",512,2);
 static QuadAtlas g_ammoAtlas("AmmoHud",128,2);
+static QuadAtlas g_reloadAtlas("ReloadHand",64,4);
 static QuadAtlas g_gazeAtlas("GazeDot",64,1);
 static bool g_gazeDotDrawn=false;
 static uint64_t g_wheelDrawn=~0ull;
 static int g_ammoDrawn[2]{-3,-3};
 static int g_ammoReserveDrawn[2]{-3,-3};
 static void ReleaseWeaponWheelRenderer() {
-    g_wheelAtlas.Reset(); g_ammoAtlas.Reset(); g_gazeAtlas.Reset(); g_wheelDrawn=~0ull; g_ammoDrawn[0]=g_ammoDrawn[1]=-3;
+    g_reloadAtlas.Reset();g_wheelAtlas.Reset(); g_ammoAtlas.Reset(); g_gazeAtlas.Reset(); g_wheelDrawn=~0ull; g_ammoDrawn[0]=g_ammoDrawn[1]=-3;
     g_ammoReserveDrawn[0]=g_ammoReserveDrawn[1]=-3;
     g_gazeDotDrawn=false; // g_viewSpace belongs to the session code in d3d9.cpp
 }
@@ -212,10 +213,32 @@ static void AppendGazeDot(const XrCompositionLayerBaseHeader** layers,uint32_t& 
     layers[layerCount++]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quad);
 }
 
+// Grip-space cues. An amber arrow means pull down, cyan means rack.
+static void AppendReloadCue(const XrCompositionLayerBaseHeader** layers,uint32_t& count,
+                            uint32_t limit,XrCompositionLayerQuad& quad) {
+    const auto marker=g_reloadMarker.load();
+    if(!marker || marker>4 || count>=limit || g_wheelGate.open || !g_inputContext || !g_hands[0].gripValid)return;
+    const auto space=g_handGripSpace[g_handed.Current().Controller(0)];
+    if(!space || !g_reloadAtlas.Ensure() || count>=g_reloadAtlas.maxLayers)return;
+    // A new atlas starts cleared. The magazine center is opaque after drawing.
+    if(!g_reloadAtlas.pixels[32*g_reloadAtlas.Width()+32]) {
+        for(int i=0;i<4;i++){
+            auto t=g_reloadAtlas.Cell(i);
+            for(int y=0;y<64;y++)for(int x=0;x<64;x++)
+                t.pixels[y*t.stride+t.x0+x]=txvr::reload::markerPixel(i+1,x,y);
+        }
+        ++g_reloadAtlas.revision;
+    }
+    if(!g_reloadAtlas.Publish())return;
+    XrPosef pose{{-.3007f,0,0,.9537f},{0,.06f,.025f}};
+    g_reloadAtlas.Quad(quad,int(marker)-1,space,pose,.105f);
+    layers[count++]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quad);
+}
+
 // Called at frame end with the layers already chosen. Never displaces the
 // world projection layer; return the grip-space ammo layer count for capture.
 static uint32_t AppendWeaponWheelLayers(const XrCompositionLayerBaseHeader** layers,uint32_t& layerCount,
-                                       uint32_t capacity,XrCompositionLayerQuad quads[5],bool shouldRender) {
+                                       uint32_t capacity,XrCompositionLayerQuad quads[6],bool shouldRender) {
     if(!layerCount || !shouldRender || g_xrSessionState!=XR_SESSION_STATE_FOCUSED || !XrContext11())return 0;
     const uint32_t runtimeMax=std::max(g_wheelAtlas.maxLayers,g_ammoAtlas.maxLayers);
     const uint32_t limit=runtimeMax ? std::min(capacity,runtimeMax) : capacity;
@@ -224,5 +247,6 @@ static uint32_t AppendWeaponWheelLayers(const XrCompositionLayerBaseHeader** lay
     AppendAmmoQuads(layers,layerCount,limit,quads+2);
     const uint32_t ammoLayers=layerCount-beforeAmmo;
     AppendGazeDot(layers,layerCount,limit,quads[4]);
+    AppendReloadCue(layers,layerCount,limit,quads[5]);
     return ammoLayers;
 }
