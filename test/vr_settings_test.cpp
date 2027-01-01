@@ -80,6 +80,9 @@ int main(){
         AimAt(settings,x,y,1);return settings.InputSettings(aim);
     };
     CHECK(click(260,30)==Action::None && settings.Options().page==4);
+    CHECK(click(90,30)==Action::None && settings.Options().page==10);
+    CHECK(click(90,90)==Action::WristSide);
+    CHECK(click(530,30)==Action::None && settings.Options().page==4);
     CHECK(click(220,300)==Action::None && settings.Options().page==8);
     CHECK(click(500,95)==Action::ReloadMode);
     CHECK(click(530,30)==Action::None && settings.Options().page==4);

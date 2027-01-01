@@ -100,7 +100,9 @@ static bool g_gazeDotDrawn=false;
 static uint64_t g_wheelDrawn=~0ull;
 static int g_ammoDrawn[2]{-3,-3};
 static int g_ammoReserveDrawn[2]{-3,-3};
+#include "wrist_hud.inl"
 static void ReleaseWeaponWheelRenderer() {
+    ResetWristHud();
     g_reloadAtlas.Reset();g_wheelAtlas.Reset(); g_ammoAtlas.Reset(); g_gazeAtlas.Reset(); g_wheelDrawn=~0ull; g_ammoDrawn[0]=g_ammoDrawn[1]=-3;
     g_ammoReserveDrawn[0]=g_ammoReserveDrawn[1]=-3;
     g_gazeDotDrawn=false; // g_viewSpace belongs to the session code in d3d9.cpp
@@ -133,7 +135,7 @@ static void AppendWheelQuads(const XrCompositionLayerBaseHeader** layers,uint32_
 // Magazine/reserve counter on the back of each armed hand, attached to the grip space
 // so the compositor moves it with the controller (no extra latency).
 static void AppendAmmoQuads(const XrCompositionLayerBaseHeader** layers,uint32_t& layerCount,uint32_t limit,
-                            XrCompositionLayerQuad quads[2]) {
+                            XrCompositionLayerQuad quads[2],int wristRole) {
     if(!g_ammoHudEnabled || !g_inputContext || g_wheelGate.open) return;
     WeaponLoadoutSample s;
     if(!CopyWeaponLoadout(s)) return;
@@ -149,7 +151,7 @@ static void AppendAmmoQuads(const XrCompositionLayerBaseHeader** layers,uint32_t
         const int max=s.maxAmmo[slot];
         if(ammo[xr]>=0 && max>=4 && ammo[xr]*4<=max) ammo[xr]+=10000; // low flag carried in the key
     }
-    if(!show[0] && !show[1]) return;
+    if((!show[0] || wristRole==0) && (!show[1] || wristRole==1))return;
     if(!g_ammoAtlas.Ensure()) return;
     if(ammo[0]!=g_ammoDrawn[0] || ammo[1]!=g_ammoDrawn[1] ||
        reserve[0]!=g_ammoReserveDrawn[0] || reserve[1]!=g_ammoReserveDrawn[1]) {
@@ -166,7 +168,7 @@ static void AppendAmmoQuads(const XrCompositionLayerBaseHeader** layers,uint32_t
     // Grip space: -Z forward along the barrel, +Y up. Above the back of the
     // hand, tilted ~35 degrees towards the eyes.
     XrPosef pose{}; pose.orientation={-.3007f,0,0,.9537f}; pose.position={0,.055f,.045f};
-    for(int h=0;h<2 && layerCount<limit;++h) if(show[h]) {
+    for(int h=0;h<2 && layerCount<limit;++h) if(show[h] && h!=wristRole) {
         g_ammoAtlas.Quad(quads[h],h,g_handGripSpace[handMap.Controller(unsigned(h))],pose,.08f);
         layers[layerCount++]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quads[h]);
     }
@@ -238,13 +240,16 @@ static void AppendReloadCue(const XrCompositionLayerBaseHeader** layers,uint32_t
 // Called at frame end with the layers already chosen. Never displaces the
 // world projection layer; return the grip-space ammo layer count for capture.
 static uint32_t AppendWeaponWheelLayers(const XrCompositionLayerBaseHeader** layers,uint32_t& layerCount,
-                                       uint32_t capacity,XrCompositionLayerQuad quads[6],bool shouldRender) {
-    if(!layerCount || !shouldRender || g_xrSessionState!=XR_SESSION_STATE_FOCUSED || !XrContext11())return 0;
-    const uint32_t runtimeMax=std::max(g_wheelAtlas.maxLayers,g_ammoAtlas.maxLayers);
+                                       uint32_t capacity,XrCompositionLayerQuad quads[7],bool shouldRender) {
+    if(!layerCount || !shouldRender || g_xrSessionState!=XR_SESSION_STATE_FOCUSED || !XrContext11()){
+        g_wristGlance.reset();return 0;
+    }
+    const uint32_t runtimeMax=std::max(g_wristAtlas.maxLayers,std::max(g_wheelAtlas.maxLayers,g_ammoAtlas.maxLayers));
     const uint32_t limit=runtimeMax ? std::min(capacity,runtimeMax) : capacity;
     AppendWheelQuads(layers,layerCount,limit,quads);
+    const int wristRole=AppendWristHud(layers,layerCount,limit,quads[6]);
     const uint32_t beforeAmmo=layerCount;
-    AppendAmmoQuads(layers,layerCount,limit,quads+2);
+    AppendAmmoQuads(layers,layerCount,limit,quads+2,wristRole);
     const uint32_t ammoLayers=layerCount-beforeAmmo;
     AppendGazeDot(layers,layerCount,limit,quads[4]);
     AppendReloadCue(layers,layerCount,limit,quads[5]);

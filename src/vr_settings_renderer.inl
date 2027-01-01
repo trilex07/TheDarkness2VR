@@ -108,6 +108,20 @@ struct VrSettingsRenderer {
         };
         if(entry) {
             if(!Text(210,24,L"VR settings"))return false;
+        } else if(options.page==10) {
+            using Side=txvr::wrist::Side;
+            if(!Text(24,18,tr(L"HUD na nadgarstku",L"Wrist HUD")) ||
+               !button(FitBack,tr(L"Powr\u00f3t",L"Back")) ||
+               !button(WristToggle,options.wrist==Side::Left?tr(L"Lewy nadgarstek",L"Left wrist"):
+                    options.wrist==Side::Right?tr(L"Prawy nadgarstek",L"Right wrist"):tr(L"Wy\u0142\u0105czony",L"Off"),options.wrist!=Side::Off) ||
+               !SmallText(24,142,tr(L"Unie\u015b d\u0142o\u0144 i obr\u00f3\u0107 jej grzbiet",L"Raise your hand and turn the back")) ||
+               !SmallText(24,163,tr(L"w stron\u0119 twarzy. Sp\u00f3jrz na zegarek.",L"of your wrist toward your face.")) ||
+               !SmallText(24,202,tr(L"Krzy\u017c: punkty zdrowia",L"Cross: health points")) ||
+               !SmallText(24,226,tr(L"Jeden nab\u00f3j: bro\u0144 g\u0142\u00f3wna",L"One bullet: primary weapon")) ||
+               !SmallText(24,250,tr(L"Dwa naboje: druga bro\u0144",L"Two bullets: secondary weapon")) ||
+               !SmallText(24,274,tr(L"Magazynek / zapas amunicji",L"Magazine / reserve")) ||
+               !SmallText(24,317,options.failed?tr(L"B\u0142\u0105d zapisu",L"Could not save settings"):
+                    tr(L"Podgl\u0105d z przyk\u0142adowymi danymi",L"Preview with sample values")))return false;
         } else if(options.page==9) {
             using Style=txvr::interaction::ThrowMode;
             const auto style=options.throwStyle;
@@ -183,7 +197,8 @@ struct VrSettingsRenderer {
                 !SmallText(24,322,tr(L"Brak stabilnego odczytu. Kliknij ponownie.",L"No stable reading. Try this point again.")))return false;
         } else {
             if(!button(AimRect,tr(L"Celownik",L"Aim / Gaze"),options.page==4))return false;
-            if(!button(VestRect,trilex_vest::label(),trilex_vest::get()!=0)||!Text(24,22,L"DARKNESS II VR"))return false;
+            if(!button(VestRect,trilex_vest::label(),trilex_vest::get()!=0)||
+               !(options.page==4?button(WristEntry,tr(L"Nadgarstek",L"Wrist HUD")):Text(24,22,L"DARKNESS II VR")))return false;
             const wchar_t* tabs[]={tr(L"Obraz",L"Video"),tr(L"J\u0119zyk",L"Language"),
                 tr(L"Sterowanie",L"Controls"),tr(L"Optymalizacja",L"Optimization")};
             for(unsigned i=0;i<4;++i)if(!button(TabRect(i),tabs[i],options.page==i))return false;
@@ -292,6 +307,19 @@ struct VrSettingsRenderer {
         if(pointer.visible && !Fill({std::max(0,px-3),std::max(0,py-3),
            std::min(7,Width-std::max(0,px-3)),std::min(7,Height-std::max(0,py-3))},RGB(80,240,255)))return false;
         if(!GdiFlush())return false;
+        if(!entry && options.page==10) {
+            static const auto preview=[](){
+                std::vector<uint32_t> data(256*256);
+                txvr::wrist::paint(data.data(),{85,{{18,72,24},{2,36,12}}});
+                return data;
+            }();
+            auto texels=static_cast<uint32_t*>(pixels);
+            for(int y=0;y<256;++y)for(int x=0;x<256;++x) {
+                const auto color=preview[y*256+x];
+                if(color && !(pointer.visible && std::abs(360+x-px)<=3 && std::abs(75+y-py)<=3))
+                    texels[(75+y)*Width+360+x]=color;
+            }
+        }
         // Magnified preview uses the same palette and relative diameter as the compositor dot.
         if(!entry && options.page==4) {
             auto texels=static_cast<uint32_t*>(pixels);

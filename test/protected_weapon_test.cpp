@@ -6,6 +6,7 @@
 #include <xmmintrin.h>
 #include <cstdio>
 #include <cstdlib>
+#include <atomic>
 #include "../src/vr_input.h"
 #include "../src/native_aim_math.h"
 #include "../src/stereo_math.h"
@@ -35,6 +36,9 @@ static volatile LONG g_twoHandSupportIntent=0;
 static bool CinemaSceneThisFrame(){return false;}
 static bool VerifyWeaponLoadoutLayout(){return false;} // fixture never maps wheel globals
 static void CaptureWeaponLoadout(BYTE*){}
+static std::atomic<bool> g_wristEnabled{false};
+static uint32_t healthValue=85;
+static bool ReadSelectedHealth(DWORD,uint32_t& health){health=healthValue;return true;}
 static const float* StabilizedCameraWorld(const void* p,float (&)[16]){return reinterpret_cast<const float*>(static_cast<const BYTE*>(p)+0x80);}
 static SRWLOCK g_nativeGameplayLock=SRWLOCK_INIT;
 static PVOID volatile g_nativeHandsSelectedResource=nullptr;
@@ -128,6 +132,10 @@ static void GrabFeedbackCases(){
     }
     // The optional character reference itself may be null, as in the native
     // no-target path. It is not a corrupt entire gameplay sample.
+    Reset();CHECK(g_nativeGameplay.wristHealth==-1);
+    g_wristEnabled.store(true);CHECK(CaptureNativeGameplay(camera) && g_nativeGameplay.wristHealth==85);
+    healthValue=10001;CHECK(CaptureNativeGameplay(camera) && g_nativeGameplay.wristHealth==-1);
+    g_wristEnabled.store(false);
     Reset();Word(grab,0x584,0);CHECK(CaptureNativeGameplay(camera));
     CHECK(g_nativeGameplay.grab==GrabFeedback::Empty && !g_nativeGameplay.alternateHeldTarget);
 }

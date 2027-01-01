@@ -45,6 +45,12 @@ int main(){
     {
         auto& o=g_vrSettings.Options();
         using F=Preferences::Feedback;
+        CHECK(!g_wristEnabled.load() && o.wrist==txvr::wrist::Side::Off);
+        for(unsigned state:{1u,2u,0u}) {
+            ApplyVrSettingsAction(Action::WristSide);
+            o={};LoadVrPreferences(g_activeIni);
+            CHECK(unsigned(o.wrist)==state && g_wristEnabled.load()==(state!=0));
+        }
         CHECK(!o.fingerCurl);
         for(bool state:{true,false}) {
             ApplyVrSettingsAction(Action::FingerCurl);

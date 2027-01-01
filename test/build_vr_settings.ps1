@@ -5,6 +5,17 @@ if(!$OutputDir){$OutputDir=Join-Path $env:TEMP ('d2vr-settings-'+[Guid]::NewGuid
 $OutputDir=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDir)
 New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
 $hostSource=Get-Content -LiteralPath (Join-Path $here '../src/d3d9.cpp') -Raw
+$poseStart=$hostSource.IndexOf('static XrVector3f RotVec(')
+$poseHead=$hostSource.IndexOf('static XrPosef HeadCenterPose(',$poseStart)
+$poseEnd=$hostSource.IndexOf("`n}",$poseHead)
+if($poseStart -lt 0 -or $poseHead -le $poseStart -or $poseEnd -le $poseHead){throw 'Actual wrist pose functions missing'}
+[IO.File]::WriteAllText((Join-Path $OutputDir 'actual_wrist_pose.inl'),$hostSource.Substring($poseStart,$poseEnd-$poseStart+2))
+$wheel=Get-Content -LiteralPath (Join-Path $here '../src/weapon_wheel_renderer.inl') -Raw
+$ammoStart=$wheel.IndexOf('static void AppendAmmoQuads(')
+$ammoEnd=$wheel.IndexOf('static void AppendGazeDot(',$ammoStart)
+$append=$wheel.IndexOf('static uint32_t AppendWeaponWheelLayers(')
+if($ammoStart -lt 0 -or $ammoEnd -le $ammoStart -or $append -le $ammoEnd){throw 'Actual wrist layer routing missing'}
+[IO.File]::WriteAllText((Join-Path $OutputDir 'actual_wrist_layers.inl'),$wheel.Substring($ammoStart,$ammoEnd-$ammoStart)+$wheel.Substring($append))
 $inputStart=$hostSource.IndexOf('    // Menu input ownership is decided before triangle/recenter/gesture actions.')
 $inputEnd=$hostSource.IndexOf('    // A native-confirmed character/retained-target hold',$inputStart)
 if($inputStart -lt 0 -or $inputEnd -le $inputStart){throw 'Actual VR settings input routing missing'}
@@ -28,7 +39,7 @@ $vcvars=Join-Path $vsPath 'VC\Auxiliary\Build\vcvarsall.bat'
 $sdk=if($env:OPENXR_SDK){$env:OPENXR_SDK}else{'C:\Users\Trilex\openxr-sdk'}
 Push-Location $OutputDir
 try {
-    foreach($name in @('head_recenter_test','cinema_persistent_test','vr_settings_test','vr_settings_renderer_test','vr_settings_input_host_test','vr_settings_submission_test','vr_gameplay_preferences_test','weapon_laser_test','physical_reload_test')) {
+    foreach($name in @('head_recenter_test','cinema_persistent_test','vr_settings_test','vr_settings_renderer_test','vr_settings_input_host_test','vr_settings_submission_test','vr_gameplay_preferences_test','weapon_laser_test','physical_reload_test','wrist_hud_test')) {
         $source=Join-Path $here ($name+'.cpp')
         if(!(Test-Path -LiteralPath $source)){throw "Missing $source"}
         cmd /c "`"$vcvars`" x86 && cl /nologo /EHsc /W4 /O2 /MD /std:c++17 /I`"$sdk\include`" /I`"$OutputDir`" `"$source`" /Fe:$name.exe /link user32.lib gdi32.lib"

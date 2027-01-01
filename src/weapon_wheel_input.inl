@@ -179,6 +179,7 @@ static bool WheelShotgunGun(const BYTE* gun) {
 static bool WheelShotgunGun(const BYTE*) {return false;}
 #endif
 struct WeaponLoadoutSample {
+    DWORD inventoryOwner=0;
     d2vr_wheel::Loadout loadout;
     DWORD object[3]{};   // saved weapon objects (identity changes -> re-probe)
     DWORD type[3]{};     // object+4: same value = same weapon model (headset 23:20)
@@ -215,7 +216,7 @@ static void CaptureHandAmmo(BYTE* gun,int& magazine,int& reserve,int& maximum) {
 // Called from CaptureNativeGameplay with the already ownership-checked inventory.
 static void CaptureWeaponLoadout(BYTE* inventory) {
     if(!g_weaponWheelEnabled || !VerifyWeaponLoadoutLayout()) return;
-    WeaponLoadoutSample s;
+    WeaponLoadoutSample s;s.inventoryOwner=DWORD(uintptr_t(inventory));
     static int lastIds=-1;
     int ids[3]{-1,-1,-1}; // native slot id of canonical 0 two-handed, 1 and 2 one-handed
     __try {

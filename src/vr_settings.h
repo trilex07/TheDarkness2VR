@@ -10,6 +10,7 @@
 #include "txvr_interaction.h"
 #include "txvr_reach.h"
 #include "txvr_fingers.h"
+#include "txvr_wrist.h"
 
 namespace d2vr_settings {
 constexpr int Width=640,Height=360;
@@ -45,7 +46,7 @@ enum class Action {None,NisToggle,NisLess,NisMore,Supersample,Voice,Text,HeadRel
     TentacleControllerGuide,TentacleButtonThrow,
     TxrfgFrameGen,TxrfgCrossGpu,DlssToggle,DlssPreset,DlssJitter,TxrfgRestore,
     LeftHanded,SwapSticks,ScreenHeight,ScreenDistance,DotSize,DotBrightness,DotColor,StartCalibration,
-    CapturePoint,ResetCalibration,CancelCalibration,FitMinus,FitPlus,FitReset,HolsterMode,ReloadMode,ThrowStyle,ReachGrab,FingerCurl};
+    CapturePoint,ResetCalibration,CancelCalibration,FitMinus,FitPlus,FitReset,HolsterMode,ReloadMode,ThrowStyle,ReachGrab,FingerCurl,WristSide};
 // Flat menu and cinema screen, in centimetres: height against the eyes, distance from them.
 inline int NextScreenHeight(int cm) {
     constexpr int steps[]={0,-10,-20,-30,-40,20,10};
@@ -77,6 +78,7 @@ struct Preferences {
     txvr::hands::Profile fit{};
     txvr::interaction::ThrowMode throwStyle{};
     bool reachGrab=false,fingerCurl=false;
+    txvr::wrist::Side wrist{};
     txvr::reload::Mode physicalReload=txvr::reload::Mode::Off;
     txvr::holsters::Mode holsters=txvr::holsters::Mode::Off;
     unsigned fitRole=1,fitRow=0;
@@ -97,6 +99,7 @@ constexpr Rect HolsterEntry{24,276,106,48},HolsterToggle{24,70,592,46};
 constexpr Rect FingerToggle{24,318,242,38};
 constexpr Rect FitEntry{266,276,92,48},FitRole{24,10,295,44},FitReset{328,10,142,44},FitBack{480,10,136,44};
 inline Rect FitStep(unsigned row,bool plus){return {plus?532:24,65+int(row)*42,84,38};}
+constexpr Rect WristEntry{24,10,174,44},WristToggle{24,75,324,48};
 constexpr Rect AimRect{206,10,148,44};
 constexpr Rect CancelRect{480,302,128,44};
 inline Rect PointRect(unsigned step) {
@@ -221,6 +224,13 @@ public:
         if(!InputPointer(aim))return Action::None;
         if(entry_){Toggle(entryHead_,surface_.space);return Action::None;}
         const auto hit=pointer_.hit;
+        if(preferences_.page==4 && WristEntry.Contains(hit.x,hit.y)){
+            preferences_.page=10;++preferences_.revision;return Action::None;
+        }
+        if(preferences_.page==10) {
+            if(FitBack.Contains(hit.x,hit.y)){preferences_.page=4;++preferences_.revision;return Action::None;}
+            return WristToggle.Contains(hit.x,hit.y)?Action::WristSide:Action::None;
+        }
         if(preferences_.page==4 && ThrowEntry.Contains(hit.x,hit.y)){
             preferences_.page=9;++preferences_.revision;return Action::None;
         }

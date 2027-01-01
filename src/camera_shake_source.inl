@@ -81,18 +81,23 @@ static void RequestCameraShakeSourceScan() {
 }
 
 #ifdef D2VR_MATCHED_CAPTURE
-static void ObserveCameraDamage(DWORD avatar,ULONGLONG now) {
-    if(!g_cameraEventRumble || !g_nativeImageGuard.enabled)return;
+static bool ReadSelectedHealth(DWORD avatar,uint32_t& health) {
+    if(!g_nativeImageGuard.enabled)return false;
     // Selected native avatar's GetHealth at 9120D0 is a seven-byte leaf
     // that reads +4C0. An unchanged impact transform can remain latched
     // after camera composition has been disabled.
     static const bool healthLayout=d2vr_native_clone::MatchesDigest(reinterpret_cast<void*>(0x9120D0),7,
         "09093cca6ab0de7fedcc3d2040ccd1a805e6466f595d9519e5aaa3592f051493");
-    static d2vr_camera_event::DamagePulse damage;
-    uint32_t table=0,health=0;
-    const bool haveHealth=healthLayout && CameraSourceRead(0x1001630+0x14C,table) &&
+    uint32_t table=0;
+    return healthLayout && CameraSourceRead(0x1001630+0x14C,table) &&
         table==0x9120D0 && avatar>=0x10000 && avatar<0x7ffff000 &&
         CameraSourceRead(avatar,table) && table==0x1001630 && CameraSourceRead(avatar+0x4C0,health);
+}
+static void ObserveCameraDamage(DWORD avatar,ULONGLONG now) {
+    if(!g_cameraEventRumble || !g_nativeImageGuard.enabled)return;
+    static d2vr_camera_event::DamagePulse damage;
+    uint32_t health=0;
+    const bool haveHealth=ReadSelectedHealth(avatar,health);
     const auto previous=damage.until;
     const auto oldHealth=damage.health;
     damage.Observe(haveHealth?avatar:0,health,now);

@@ -4434,6 +4434,7 @@ struct TrackedHand {
     XrSpaceLocationFlags flags=0;
     bool valid=false,gripValid=false,aimValid=false;
     float squeeze=0,trigger=0;
+    uint64_t gripFrame=0;
     d2vr_input::Motion motion;
 };
 // Indexed by ROLE, not by side: [1]=weapon hand (native right hand, slot 0 gun,
@@ -4882,7 +4883,7 @@ static void LocateTrackedHands() {
             (aim.locationFlags & required)==required;
         hand.flags=grip.locationFlags & aim.locationFlags;
         hand.valid=hand.gripValid && hand.aimValid;
-        if(hand.gripValid)hand.grip=grip.pose;
+        if(hand.gripValid){hand.grip=grip.pose;hand.gripFrame=g_trackedFrame.id;}
         if(hand.aimValid)hand.aim=aim.pose;
         const auto& p=hand.grip.position;
         d2vr_input::Vec3 velocity{};
@@ -6880,7 +6881,7 @@ void SubmitXR(IDirect3DDevice9* dev) {
     }
 
     const XrCompositionLayerBaseHeader* layers[8] = { nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr };
-    XrCompositionLayerQuad wheelQuads[6]{};
+    XrCompositionLayerQuad wheelQuads[7]{};
     XrCompositionLayerQuad weaponLaserQuads[2]{};
     XrCompositionLayerQuad menuLaserQuads[2]{};
     XrCompositionLayerQuad cinemaEyes[2]{};

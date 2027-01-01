@@ -43,6 +43,9 @@ static bool g_nativeAimHookInstalled=false;
 static volatile LONG g_nativeAimAppliedAt=0;
 static const BYTE kNativeAimOriginal[8]={0x8B,0x82,0x9C,0,0,0,0xFF,0xD0};
 static BYTE g_nativeAimPatch[6]{};
+#ifdef D2VR_MATCHED_CAPTURE
+static bool ReadSelectedHealth(DWORD avatar,uint32_t& health);
+#endif
 struct NativeGameplaySample {
     ULONGLONG time=0;
     d2vr_input::GrabFeedback grab=d2vr_input::GrabFeedback::Unknown;
@@ -58,6 +61,7 @@ struct NativeGameplaySample {
 #endif
     // Character/weapon holds do not use the ordinary prop throw path.
     bool alternateHeldTarget=false;
+    int wristHealth=-1;
     unsigned char demonHold=0; // 1 object, 2 character held for an execution
 };
 static SRWLOCK g_nativeGameplayLock=SRWLOCK_INIT;
@@ -241,6 +245,10 @@ static bool CaptureNativeGameplay(void* self) {
             if(entity && (*(DWORD*)entity==0xFD6BC0 || ProtectedWeaponModelOwned(entity))) s.entities[hand]=(DWORD)(uintptr_t)entity;
         }
 #ifdef D2VR_MATCHED_CAPTURE
+        uint32_t health=0;
+        if(g_nativePlayerOwnerAdmitted && g_wristEnabled.load() &&
+           ReadSelectedHealth(DWORD(uintptr_t(avatar)),health) && health<=10000)
+            s.wristHealth=int(health);
         // On the admitted Steam executable D2LadderAction's mount (824036)
         // sets avatar+540 to 6 through 999010. In this traversal mode the
         // native action consumes the stick axes in its own basis.

@@ -1,5 +1,6 @@
 #include <atomic>
 static std::atomic<unsigned> g_vrCinemaMode{0};
+static std::atomic<bool> g_wristEnabled{false};
 // Settings persist to the same absolute INI selected by LoadConfig. Resource
 // dimensions are startup-only; no resize is attempted from controller polling.
 static int g_vrBaseWidth=0,g_vrBaseHeight=0,g_vrNisMode=2;
@@ -36,6 +37,9 @@ static void LoadVrPreferences(const char* ini) {
     const unsigned legacyLaser=GetPrivateProfileIntA("VRSettings","WeaponLaser",0,ini)!=0;
     o.weaponLaser=GetPrivateProfileIntA("VRSettings","AimIndicator",legacyLaser,ini);
     if(o.weaponLaser>2)o.weaponLaser=0;
+    const unsigned wrist=GetPrivateProfileIntA("VRSettings","WristHud",0,ini);
+    o.wrist=txvr::wrist::Side(wrist<3?wrist:0);
+    g_wristEnabled.store(wrist==1 || wrist==2);
     o.fingerCurl=GetPrivateProfileIntA("VRSettings","FingerCurl",0,ini)==1;
     o.reachGrab=GetPrivateProfileIntA("VRSettings","ReachGrab",0,ini)==1;
     const unsigned style=GetPrivateProfileIntA("VRSettings","ObjectThrow",0,ini);
@@ -112,6 +116,11 @@ static void ApplyVrSettingsAction(d2vr_settings::Action action) {
     if(action==Action::None)return;
     auto& o=g_vrSettings.Options();const auto previous=o;bool ok=true;
     switch(action) {
+    case Action::WristSide:
+        o.wrist=txvr::wrist::Side((unsigned(o.wrist)+1)%3);
+        ok=VrWrite("WristHud",unsigned(o.wrist));
+        if(ok)g_wristEnabled.store(o.wrist!=txvr::wrist::Side::Off);
+        break;
     case Action::FingerCurl:
         o.fingerCurl=!o.fingerCurl;
         ok=VrWrite("FingerCurl",o.fingerCurl);break;
