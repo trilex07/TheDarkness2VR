@@ -34,9 +34,55 @@ static bool ReadCalibrationGaze(txeye::Device& d,txvr::Calibration::Ray& r,XrPos
     d=model;r=sample;head=view;return tracked;
 }
 #include "../src/vr_settings_config.inl"
+static void ProfileCases(){
+    using namespace d2vr_settings;
+    using namespace txvr::profiles;
+    auto& o=g_vrSettings.Options();
+    CHECK(VrWrite("WristHud",2) && VrWrite("Holsters",2) && VrWrite("ObjectThrow",2));
+    CHECK(VrWrite("LeftHanded",1) && VrWrite("DotColor",3));
+    CHECK(WritePrivateProfileStringA("VRSettings","HandFitV1","1,0,0,0,0,0,0,0,0,0,75",g_activeIni));
+    auto reload=[&](){o={};LoadVrPreferences(g_activeIni);};
+    reload();
+    const Values original=o;
+    CHECK(o.profiles.active==Id::Custom && o.wrist==txvr::wrist::Side::Right);
+    auto apply=[&](Action a){ApplyVrSettingsAction(a);CHECK(!o.failed);};
+    apply(Action::ProfileHybrid);
+    CHECK(o==defaults(Id::Hybrid) && g_wristEnabled.load());
+    for(auto a:{Action::WristSide,Action::ReachGrab,Action::FingerCurl,Action::ThrowStyle,Action::HolsterMode,Action::ReloadMode})
+        apply(a);
+    const Values edited=o;
+    CHECK(o.profiles.modified(o));
+    apply(Action::ProfileSimulation);
+    CHECK(o==defaults(Id::Simulation));
+    apply(Action::HolsterMode);
+    CHECK(o.holsters==txvr::holsters::Mode::Seated);
+    apply(Action::ProfileArcade);
+    CHECK(o==defaults(Id::Arcade) && !g_wristEnabled.load());
+    reload();CHECK(o.profiles.active==Id::Arcade && o==defaults(Id::Arcade));
+    apply(Action::ProfileHybrid);CHECK(o==edited);
+    reload();CHECK(o==edited && o.leftHanded && o.dot.color==3 && o.fit.role[0].right==1 && o.fit.support==75);
+    CHECK(g_handed.Current().leftHanded);
+    char path[MAX_PATH]{};strcpy_s(path,g_activeIni);g_activeIni[0]=0;
+    for(auto action:{Action::ProfileArcade,Action::ProfileReset,Action::WristSide,Action::ReloadMode}){
+        ApplyVrSettingsAction(action);
+        CHECK(o.failed && o==edited && o.profiles.active==Id::Hybrid && g_wristEnabled.load());
+    }
+    strcpy_s(g_activeIni,path);
+    apply(Action::ProfileReset);reload();
+    CHECK(o.profiles.active==Id::Hybrid && o==defaults(Id::Hybrid));
+    apply(Action::ProfileSimulation);CHECK(o.holsters==txvr::holsters::Mode::Seated);
+    apply(Action::ProfileCustom);CHECK(o==original);
+    reload();CHECK(o==original && o.profiles.active==Id::Custom);
+    CHECK(WritePrivateProfileStringA("VRSettings","HybridV1","111111junk",g_activeIni));
+    CHECK(VrWrite("GameplayProfile",2));reload();CHECK(o==defaults(Id::Hybrid));
+    CHECK(VrWrite("GameplayProfile",99));reload();CHECK(o==original);
+    o={};
+}
 int main(){
     using namespace d2vr_settings;
     char temp[MAX_PATH]{};CHECK(GetTempPathA(MAX_PATH,temp));
+    CHECK(GetTempFileNameA(temp,"d2p",0,g_activeIni));
+    ProfileCases();CHECK(DeleteFileA(g_activeIni));
     CHECK(GetTempFileNameA(temp,"d2g",0,g_activeIni));
     CHECK(!g_vrSettings.Options().polishText&&!g_vrSettings.Options().polishVoice);
     LoadVrPreferences(g_activeIni);

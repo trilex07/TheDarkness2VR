@@ -213,13 +213,13 @@ int main(){
     Reset();CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
     destroyResult=XR_ERROR_RUNTIME_FAILURE;g_vrSettingsRenderer.Reset();CHECK(g_vrSettingsRenderer.chain!=XR_NULL_HANDLE);
     destroyResult=XR_SUCCESS;g_vrSettingsRenderer.Reset();CHECK(!g_vrSettingsRenderer.chain);
-    for(bool polish:{false,true})for(unsigned page:{4u,5u,6u,7u,8u,9u,10u}){
+    for(bool polish:{false,true})for(unsigned page:{4u,5u,6u,7u,8u,9u,10u,11u}){
         g_vrSettings.Options().reachGrab=false;
         g_vrSettings.Options().wrist=txvr::wrist::Side::Left;
         Reset();auto& o=g_vrSettings.Options();o.polishText=polish;o.page=page;++o.revision;
         drawnText.clear();CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
-        const wchar_t* en[]={L"Calibrate gaze",L"Look at the dot",L"Support hand influence",L"Reach with your primary hand",L"Physical reload",L"Throwing objects",L"Left wrist"};
-        const wchar_t* pl[]={L"Kalibruj wzrok",L"Patrz na punkt",L"Wp\u0142yw drugiej",L"Si\u0119gnij",L"Prze\u0142adowanie",L"Rzucanie przedmiotami",L"Lewy nadgarstek"};
+        const wchar_t* en[]={L"Calibrate gaze",L"Look at the dot",L"Support hand influence",L"Reach with your primary hand",L"Physical reload",L"Throwing objects",L"Left wrist",L"Gameplay profiles"};
+        const wchar_t* pl[]={L"Kalibruj wzrok",L"Patrz na punkt",L"Wp\u0142yw drugiej",L"Si\u0119gnij",L"Prze\u0142adowanie",L"Rzucanie przedmiotami",L"Lewy nadgarstek",L"Profile rozgrywki"};
         auto contains=[&](const wchar_t* label){
             for(const auto& text:drawnText)if(text.find(label)!=std::wstring::npos)return true;
             return false;
@@ -230,7 +230,25 @@ int main(){
             const auto* px=static_cast<const uint32_t*>(g_vrSettingsRenderer.pixels);
             CHECK(px[171*640+562]==o.dot.pixel(8,8));
         }
-        if(page==10) {
+        if(page==11) {
+            for(unsigned id=0;id<4;++id){
+                CHECK(o.profiles.select(txvr::profiles::Id(id),o));++o.revision;drawnText.clear();
+                CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
+                CHECK(contains(polish?L"Symulacja":L"Simulation"));
+                if(id==2){
+                    CHECK(contains(polish?L"Prze\u0142adowanie: uproszczone":L"Reload: Assisted"));
+                    SaveBitmap(polish?"profiles-pl.bmp":"profiles-en.bmp");
+                }
+                if(id==3) {
+                    CHECK(contains(polish?L"Rzut: ruch r\u0119ki":L"Throw: Swing"));
+                    SaveBitmap(polish?"simulation-pl.bmp":"simulation-en.bmp");
+                }
+            }
+            o.fingerCurl=false;++o.revision;drawnText.clear();
+            CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
+            CHECK(contains(polish?L"Reset profilu":L"Reset profile"));
+            CHECK(o.profiles.select(txvr::profiles::Id::Custom,o));
+        } else if(page==10) {
             const auto* px=static_cast<const uint32_t*>(g_vrSettingsRenderer.pixels);
             CHECK(px[(75+50)*640+394]==0xffff6064u);
             SaveBitmap(polish?"wrist-pl.bmp":"wrist-en.bmp");

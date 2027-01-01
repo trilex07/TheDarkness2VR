@@ -9,6 +9,7 @@ static bool VrWrite(const char* key,unsigned value,const char* section="VRSettin
     char text[32];sprintf_s(text,"%u",value);
     return g_activeIni[0] && WritePrivateProfileStringA(section,key,text,g_activeIni)!=FALSE;
 }
+static constexpr const char* kProfileKeys[]={nullptr,"ArcadeV1","HybridV1","SimulationV1"};
 static void LoadVrPreferences(const char* ini) {
     auto& o=g_vrSettings.Options();
     g_vrBaseWidth=g_renderW;g_vrBaseHeight=g_renderH;
@@ -39,7 +40,6 @@ static void LoadVrPreferences(const char* ini) {
     if(o.weaponLaser>2)o.weaponLaser=0;
     const unsigned wrist=GetPrivateProfileIntA("VRSettings","WristHud",0,ini);
     o.wrist=txvr::wrist::Side(wrist<3?wrist:0);
-    g_wristEnabled.store(wrist==1 || wrist==2);
     o.fingerCurl=GetPrivateProfileIntA("VRSettings","FingerCurl",0,ini)==1;
     o.reachGrab=GetPrivateProfileIntA("VRSettings","ReachGrab",0,ini)==1;
     const unsigned style=GetPrivateProfileIntA("VRSettings","ObjectThrow",0,ini);
@@ -48,6 +48,15 @@ static void LoadVrPreferences(const char* ini) {
     o.physicalReload=txvr::reload::Mode(reloadMode<3?reloadMode:0);
     const unsigned layout=GetPrivateProfileIntA("VRSettings","Holsters",0,ini);
     o.holsters=txvr::holsters::Mode(layout<3?layout:0);
+    o.profiles={};
+    for(unsigned i=1;i<4;++i) {
+        char text[16]{};
+        GetPrivateProfileStringA("VRSettings",kProfileKeys[i],"",text,sizeof text,ini);
+        txvr::profiles::decode(text,o.profiles.slots[i]);
+    }
+    const unsigned selected=GetPrivateProfileIntA("VRSettings","GameplayProfile",0,ini);
+    o.profiles.select(txvr::profiles::Id(selected<4?selected:0),o);
+    g_wristEnabled.store(o.wrist!=txvr::wrist::Side::Off);
     char fitLine[128]{};
     GetPrivateProfileStringA("VRSettings","HandFitV1","",fitLine,sizeof fitLine,ini);
     o.fit=d2vr_fit::parse(fitLine);
@@ -115,27 +124,46 @@ static void ApplyVrSettingsAction(d2vr_settings::Action action) {
     using namespace d2vr_settings;
     if(action==Action::None)return;
     auto& o=g_vrSettings.Options();const auto previous=o;bool ok=true;
+    using Profile=txvr::profiles::Id;
+    auto saveField=[&](const char* key,unsigned value){
+        if(o.profiles.active==Profile::Custom)return VrWrite(key,value);
+        char text[7]{};
+        return g_activeIni[0] && txvr::profiles::encode(o,text) &&
+            WritePrivateProfileStringA("VRSettings",kProfileKeys[unsigned(o.profiles.active)],text,g_activeIni)!=FALSE;
+    };
     switch(action) {
+    case Action::ProfileCustom:case Action::ProfileArcade:
+    case Action::ProfileHybrid:case Action::ProfileSimulation: {
+        const auto id=Profile(unsigned(action)-unsigned(Action::ProfileCustom));
+        if(o.profiles.active==id)return;
+        ok=o.profiles.select(id,o) && VrWrite("GameplayProfile",unsigned(id));
+        break;
+    }
+    case Action::ProfileReset:
+        if(!o.profiles.modified(o))return;
+        static_cast<txvr::profiles::Values&>(o)=txvr::profiles::defaults(o.profiles.active);
+        ok=g_activeIni[0] && WritePrivateProfileStringA("VRSettings",
+            kProfileKeys[unsigned(o.profiles.active)],nullptr,g_activeIni)!=FALSE;
+        break;
     case Action::WristSide:
         o.wrist=txvr::wrist::Side((unsigned(o.wrist)+1)%3);
-        ok=VrWrite("WristHud",unsigned(o.wrist));
-        if(ok)g_wristEnabled.store(o.wrist!=txvr::wrist::Side::Off);
+        ok=saveField("WristHud",unsigned(o.wrist));
         break;
     case Action::FingerCurl:
         o.fingerCurl=!o.fingerCurl;
-        ok=VrWrite("FingerCurl",o.fingerCurl);break;
+        ok=saveField("FingerCurl",o.fingerCurl);break;
     case Action::ReachGrab:
         o.reachGrab=!o.reachGrab;
-        ok=VrWrite("ReachGrab",o.reachGrab);break;
+        ok=saveField("ReachGrab",o.reachGrab);break;
     case Action::ThrowStyle:
         o.throwStyle=txvr::interaction::ThrowMode((unsigned(o.throwStyle)+1)%3);
-        ok=VrWrite("ObjectThrow",unsigned(o.throwStyle));break;
+        ok=saveField("ObjectThrow",unsigned(o.throwStyle));break;
     case Action::ReloadMode:
         o.physicalReload=txvr::reload::Mode((unsigned(o.physicalReload)+1)%3);
-        ok=VrWrite("PhysicalReload",unsigned(o.physicalReload));break;
+        ok=saveField("PhysicalReload",unsigned(o.physicalReload));break;
     case Action::HolsterMode:
         o.holsters=txvr::holsters::Mode((unsigned(o.holsters)+1)%3);
-        ok=VrWrite("Holsters",unsigned(o.holsters));break;
+        ok=saveField("Holsters",unsigned(o.holsters));break;
     case Action::FitReset:
     case Action::FitPlus:
     case Action::FitMinus: {
@@ -289,6 +317,7 @@ static void ApplyVrSettingsAction(d2vr_settings::Action action) {
         Log("[VRSettings] LeftHanded=%d SwapSticks=%d saved=%d; applies when all controls are released",
             int(o.leftHanded),int(o.swapSticks),int(ok));
     }
+    if(ok && previous.wrist!=o.wrist)g_wristEnabled.store(o.wrist!=txvr::wrist::Side::Off);
     o.failed=!ok;++o.revision;
     if(ok){g_vrCinemaMode.store(o.cinemaMode,std::memory_order_release);g_nisMode=o.nis?g_vrNisMode:0;g_nisSharpness=g_foveaSharpness=o.nisPercent*.01f;}
     if(action==Action::WeaponLaser)Log("[VRSettings] AimIndicator=%u saved=%d",o.weaponLaser,int(ok));

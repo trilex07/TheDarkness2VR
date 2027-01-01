@@ -108,6 +108,33 @@ struct VrSettingsRenderer {
         };
         if(entry) {
             if(!Text(210,24,L"VR settings"))return false;
+        } else if(options.page==11) {
+            using namespace txvr;
+            const auto active=options.profiles.active;
+            const bool modified=options.profiles.modified(options);
+            if(!Text(24,18,tr(L"Profile rozgrywki",L"Gameplay profiles")) ||
+               !button(FitBack,tr(L"Powr\u00f3t",L"Back")) ||
+               (modified && !button(ProfileResetRect,tr(L"Reset profilu",L"Reset profile"))))return false;
+            const wchar_t* names[]={tr(L"W\u0142asny",L"Custom"),tr(L"Zr\u0119czno\u015bciowy",L"Arcade"),
+                tr(L"Hybrydowy",L"Hybrid"),tr(L"Symulacja",L"Simulation")};
+            for(unsigned i=0;i<4;++i)if(!button(TabRect(i),names[i],unsigned(active)==i))return false;
+            const wchar_t* reloads[]={tr(L"Prze\u0142adowanie: przycisk",L"Reload: Button"),
+                tr(L"Prze\u0142adowanie: uproszczone",L"Reload: Assisted"),tr(L"Prze\u0142adowanie: r\u0119czne",L"Reload: Manual")};
+            const wchar_t* belts[]={tr(L"Kabury: wy\u0142.",L"Holsters: Off"),tr(L"Kabury: na stoj\u0105co",L"Holsters: Standing"),
+                tr(L"Kabury: na siedz\u0105co",L"Holsters: Seated")};
+            const wchar_t* throws[]={tr(L"Rzut: domy\u015blny",L"Throw: Default"),tr(L"Rzut: celowanie",L"Throw: Aim"),
+                tr(L"Rzut: ruch r\u0119ki",L"Throw: Swing")};
+            const wchar_t* watch[]={tr(L"Zegarek: wy\u0142.",L"Wrist HUD: Off"),tr(L"Zegarek: lewy",L"Wrist HUD: Left"),
+                tr(L"Zegarek: prawy",L"Wrist HUD: Right")};
+            const wchar_t* fields[]={reloads[unsigned(options.physicalReload)],belts[unsigned(options.holsters)],
+                options.reachGrab?tr(L"Chwyt: gest",L"Grab: Reach"):tr(L"Chwyt: przycisk",L"Grab: Button"),
+                throws[unsigned(options.throwStyle)],options.fingerCurl?tr(L"Palce: kontrolery",L"Fingers: Controllers"):
+                tr(L"Palce: gra",L"Fingers: Game"),watch[unsigned(options.wrist)]};
+            for(unsigned i=0;i<6;++i)if(!button(ProfileField(i),fields[i]))return false;
+            if(!SmallText(24,300,options.failed?tr(L"B\u0142\u0105d zapisu. Zachowano poprzednie ustawienia.",L"Save failed. Previous settings kept."):
+                tr(L"Wybierz profil, aby go w\u0142\u0105czy\u0107. Zmiany zapisuj\u0105 si\u0119 osobno dla ka\u017cdego profilu.",
+                   L"Select a profile to activate it. Changes are saved separately for each profile.")) ||
+               !SmallText(24,325,tr(L"Kalibracja, r\u0119ka dominuj\u0105ca i grafika s\u0105 wsp\u00f3lne.",L"Calibration, handedness and graphics are shared.")))return false;
         } else if(options.page==10) {
             using Side=txvr::wrist::Side;
             if(!Text(24,18,tr(L"HUD na nadgarstku",L"Wrist HUD")) ||
@@ -198,7 +225,7 @@ struct VrSettingsRenderer {
         } else {
             if(!button(AimRect,tr(L"Celownik",L"Aim / Gaze"),options.page==4))return false;
             if(!button(VestRect,trilex_vest::label(),trilex_vest::get()!=0)||
-               !(options.page==4?button(WristEntry,tr(L"Nadgarstek",L"Wrist HUD")):Text(24,22,L"DARKNESS II VR")))return false;
+               !(options.page==4?button(WristEntry,tr(L"Nadgarstek",L"Wrist HUD")):button(WristEntry,tr(L"Profile VR",L"VR profiles"))))return false;
             const wchar_t* tabs[]={tr(L"Obraz",L"Video"),tr(L"J\u0119zyk",L"Language"),
                 tr(L"Sterowanie",L"Controls"),tr(L"Optymalizacja",L"Optimization")};
             for(unsigned i=0;i<4;++i)if(!button(TabRect(i),tabs[i],options.page==i))return false;

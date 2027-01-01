@@ -11,6 +11,7 @@
 #include "txvr_reach.h"
 #include "txvr_fingers.h"
 #include "txvr_wrist.h"
+#include "txvr_profiles.h"
 
 namespace d2vr_settings {
 constexpr int Width=640,Height=360;
@@ -46,7 +47,8 @@ enum class Action {None,NisToggle,NisLess,NisMore,Supersample,Voice,Text,HeadRel
     TentacleControllerGuide,TentacleButtonThrow,
     TxrfgFrameGen,TxrfgCrossGpu,DlssToggle,DlssPreset,DlssJitter,TxrfgRestore,
     LeftHanded,SwapSticks,ScreenHeight,ScreenDistance,DotSize,DotBrightness,DotColor,StartCalibration,
-    CapturePoint,ResetCalibration,CancelCalibration,FitMinus,FitPlus,FitReset,HolsterMode,ReloadMode,ThrowStyle,ReachGrab,FingerCurl,WristSide};
+    CapturePoint,ResetCalibration,CancelCalibration,FitMinus,FitPlus,FitReset,HolsterMode,ReloadMode,ThrowStyle,ReachGrab,FingerCurl,WristSide,
+    ProfileCustom,ProfileArcade,ProfileHybrid,ProfileSimulation,ProfileReset};
 // Flat menu and cinema screen, in centimetres: height against the eyes, distance from them.
 inline int NextScreenHeight(int cm) {
     constexpr int steps[]={0,-10,-20,-30,-40,20,10};
@@ -64,7 +66,9 @@ inline unsigned NextSupersample(unsigned width,unsigned height,unsigned current)
     const unsigned next=current==100?125:current==125?150:100;
     return next==100 || SupersampleFits(width,height,next)?next:100;
 }
-struct Preferences {
+struct Preferences : txvr::profiles::Values {
+    txvr::profiles::Bank profiles{};
+    unsigned profileReturn=0;
     unsigned page=0,nisPercent=20,supersample=100,cinemaMode=0;
     bool nis=true,polishVoice=false,polishText=false,pending=false,failed=false;
     bool headRelativeMovement=false;
@@ -76,11 +80,6 @@ struct Preferences {
     unsigned weaponLaser=0; // 0 Off, 1 Laser, 2 Dot; legacy WeaponLaser INI is fallback only
     txvr::Reticle dot{};
     txvr::hands::Profile fit{};
-    txvr::interaction::ThrowMode throwStyle{};
-    bool reachGrab=false,fingerCurl=false;
-    txvr::wrist::Side wrist{};
-    txvr::reload::Mode physicalReload=txvr::reload::Mode::Off;
-    txvr::holsters::Mode holsters=txvr::holsters::Mode::Off;
     unsigned fitRole=1,fitRow=0;
     txvr::Calibration calibration{};
     enum class Feedback {None,Retry,Restart,Saved,Reset,Missing} feedback=Feedback::None;
@@ -100,6 +99,8 @@ constexpr Rect FingerToggle{24,318,242,38};
 constexpr Rect FitEntry{266,276,92,48},FitRole{24,10,295,44},FitReset{328,10,142,44},FitBack{480,10,136,44};
 inline Rect FitStep(unsigned row,bool plus){return {plus?532:24,65+int(row)*42,84,38};}
 constexpr Rect WristEntry{24,10,174,44},WristToggle{24,75,324,48};
+constexpr Rect ProfileResetRect{308,10,162,44};
+inline Rect ProfileField(unsigned i){return {24+int(i%2)*300,124+int(i/2)*56,292,48};}
 constexpr Rect AimRect{206,10,148,44};
 constexpr Rect CancelRect{480,302,128,44};
 inline Rect PointRect(unsigned step) {
@@ -224,6 +225,23 @@ public:
         if(!InputPointer(aim))return Action::None;
         if(entry_){Toggle(entryHead_,surface_.space);return Action::None;}
         const auto hit=pointer_.hit;
+        if(preferences_.page<4 && WristEntry.Contains(hit.x,hit.y)){
+            preferences_.profileReturn=preferences_.page;
+            preferences_.page=11;++preferences_.revision;return Action::None;
+        }
+        if(preferences_.page==11) {
+            if(FitBack.Contains(hit.x,hit.y)){
+                preferences_.page=preferences_.profileReturn;++preferences_.revision;return Action::None;
+            }
+            if(ProfileResetRect.Contains(hit.x,hit.y) && preferences_.profiles.modified(preferences_))
+                return Action::ProfileReset;
+            constexpr Action choices[]={Action::ProfileCustom,Action::ProfileArcade,Action::ProfileHybrid,Action::ProfileSimulation};
+            constexpr Action fields[]={Action::ReloadMode,Action::HolsterMode,Action::ReachGrab,
+                Action::ThrowStyle,Action::FingerCurl,Action::WristSide};
+            for(unsigned i=0;i<4;++i)if(TabRect(i).Contains(hit.x,hit.y))return choices[i];
+            for(unsigned i=0;i<6;++i)if(ProfileField(i).Contains(hit.x,hit.y))return fields[i];
+            return Action::None;
+        }
         if(preferences_.page==4 && WristEntry.Contains(hit.x,hit.y)){
             preferences_.page=10;++preferences_.revision;return Action::None;
         }
