@@ -103,7 +103,14 @@ inline int SectorFromOffset(float u,float v,int count,float deadM) {
 // returns inside the dead zone. touched records any highlight during an open.
 struct HandPick {
     int hover=-1; bool touched=false;
-    void Reset() { hover=-1; touched=false; }
+    bool stickOwns=false;
+    void Reset() { hover=-1; touched=false; stickOwns=false; }
+    // Preserve the choice through spring-back until the wheel closes.
+    bool Stick(float x,float y,int count) {
+        const int sector=SectorFromOffset(x,-y,count,.45f);
+        if(sector>=0) { hover=sector; touched=true; stickOwns=true; }
+        return stickOwns;
+    }
     void Update(float u,float v,int count,float deadM) {
         const int s=SectorFromOffset(u,v,count,deadM);
         hover=s;

@@ -427,7 +427,10 @@ static void OpenWheels() {
         items,w.menu.equipped,w.shown ? "" : " (hidden)",l.hand[0],l.hand[1],(int)SameOneHandedModel(g_wheelOpenLoadout));
 }
 
+static bool g_waitForWheelNeutral=false;
 static void CloseWheels(bool commit) {
+    for(const auto& w:g_wheelHand)
+        if(w.shown && w.pick.stickOwns) g_waitForWheelNeutral=true;
     int pick=-1; d2vr_wheel::Item item{};
     for(const auto& w:g_wheelHand)
         if(commit && w.shown && w.pick.touched && w.pick.hover>=0 && w.pick.hover<w.menu.count) {
@@ -517,11 +520,12 @@ static void ApplyWeaponWheel(XINPUT_GAMEPAD& gp) {
     if(g_weaponWheelEnabled) {
         if(g_wheelGate.open) {
             // Wheel owns the right stick and both triggers while it is shown.
+            const float stickX=gp.sThumbRX/32767.f,stickY=gp.sThumbRY/32767.f;
             gp.sThumbRX=gp.sThumbRY=0; gp.bLeftTrigger=gp.bRightTrigger=0;
             for(int h=0;h<2;++h) {
                 auto& w=g_wheelHand[h];
                 if(!w.shown) continue;
-                if(!g_hands[h].gripValid) { w.pick.hover=-1; continue; } // tracking loss: no guess
+                if(!g_hands[h].gripValid) { w.pick.Reset(); continue; } // tracking loss: no guess
                 const auto head=HeadCenterPose(g_eyePose[0],g_eyePose[1]);
                 w.pose=WeaponWheelPose(head);
                 const auto& p=g_hands[h].grip.position;
@@ -529,11 +533,12 @@ static void ApplyWeaponWheel(XINPUT_GAMEPAD& gp) {
                 const float u=d.x*w.axisX.x+d.y*w.axisX.y+d.z*w.axisX.z;
                 const float v=-(d.x*w.axisY.x+d.y*w.axisY.y+d.z*w.axisY.z);
                 const int before=w.pick.hover;
-                w.pick.Update(u,v,w.menu.count,kWheelDeadM);
+                const bool manual=w.pick.Stick(stickX,stickY,w.menu.count);
+                if(!manual) w.pick.Update(u,v,w.menu.count,kWheelDeadM);
                 // [EyeTracking] GazeWheel: looking at an item selects it (wins over
                 // the hand while the gaze is on the wheel; user 01:01).
                 XrVector3f go{},gd{}; float gu=0,gv=0;
-                if(g_gazeWheel && GazeWorldRay(go,gd) &&
+                if(!manual && g_gazeWheel && GazeWorldRay(go,gd) &&
                    d2vr_gaze_menu::HitQuad({go.x,go.y,go.z},{gd.x,gd.y,gd.z},
                        {w.pose.position.x,w.pose.position.y,w.pose.position.z},
                        {w.pose.orientation.x,w.pose.orientation.y,w.pose.orientation.z,w.pose.orientation.w},
@@ -563,6 +568,12 @@ static void ApplyWeaponWheel(XINPUT_GAMEPAD& gp) {
             Log("[WeaponWheel] equip target=%d FAILED after %d press(es) (hands right=%d left=%d fresh=%d)",target,presses,
                 loadout.loadout.hand[0],loadout.loadout.hand[1],(int)fresh);
         gp.wButtons|=g_wheelEquip.Bits(now);
+    }
+    // A held selection must not turn, jump or crouch on the release frame.
+    if(g_waitForWheelNeutral && !g_wheelGate.open) {
+        if(!g_inputContext || (std::abs(int(gp.sThumbRX))<8000 && std::abs(int(gp.sThumbRY))<8000))
+            g_waitForWheelNeutral=false;
+        else gp.sThumbRX=gp.sThumbRY=0;
     }
     if(g_crouchStickDown) {
         // Head owns pitch: right stick Y never reaches the game in gameplay.

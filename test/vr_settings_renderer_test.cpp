@@ -10,6 +10,7 @@
 #include <openxr/openxr_platform.h>
 #include <algorithm>
 #include <vector>
+#include "../src/tx_eye_status.h"
 #include <string>
 #include <cstring>
 #include <cstdio>
@@ -129,7 +130,7 @@ int main(){
     CHECK(sink.firstPixel==0xFFFF4030);CHECK(!owned);
     {const auto dotPixels=static_cast<const uint32_t*>(g_weaponLaserRenderer.pixels);
     CHECK(dotPixels[32]==0 && dotPixels[32+15]==0);
-    CHECK(dotPixels[8*640+32+8]==0xFFFF4030);}
+    CHECK(dotPixels[8*640+32+8]==0xFFFFABA0);CHECK(dotPixels[8*640+32+2]==0xFFFF3020);}
     ReleaseVrSettingsRenderer();
     CHECK(GdiFlush());
     const DWORD resources=GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS);
@@ -301,7 +302,7 @@ int main(){
     CHECK(sink.firstPixel==0xFFFF4030);CHECK(!owned);
     {const auto dotPixels=static_cast<const uint32_t*>(g_weaponLaserRenderer.pixels);
     CHECK(dotPixels[32]==0 && dotPixels[32+15]==0);
-    CHECK(dotPixels[8*640+32+8]==0xFFFF4030);}
+    CHECK(dotPixels[8*640+32+8]==0xFFFFABA0);CHECK(dotPixels[8*640+32+2]==0xFFFF3020);}
     ReleaseVrSettingsRenderer();
     CHECK(GdiFlush());
     const auto after=GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS);

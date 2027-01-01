@@ -50,6 +50,6 @@ inline bool WeaponDot(const XrPosef& aim,const XrPosef& head,XrSpace space,
     XrPosef result=head;
     result.position={aim.position.x+float(f.x),aim.position.y+float(f.y),aim.position.z+float(f.z)};
     if(!d2vr_menu::detail::Pose(result,hq))return false;
-    pose=result;size={.018f,.018f};return true;
+    pose=result;size={.023f,.023f};return true;
 }
 }

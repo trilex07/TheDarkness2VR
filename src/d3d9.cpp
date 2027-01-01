@@ -5261,7 +5261,7 @@ bool SyncOpenXRGamepad(XINPUT_STATE* out) {
         const bool rightGrip=g_hands[1].gripValid && g_hands[1].squeeze>.65f;
         static const char* lastCombo=nullptr;
         const char* combo=nullptr;uint16_t bits=0;
-        if(g_in3DGameplayMode && leftGrip && !rightGrip) {
+        if(g_in3DGameplayMode && leftGrip && !rightGrip && !g_wheelGate.open && !g_waitForWheelNeutral) {
             const float sx=gp.sThumbRX/32767.f,sy=gp.sThumbRY/32767.f;
             if(sx*sx+sy*sy>.49f) {
                 if(std::fabs(sx)>std::fabs(sy)) {bits=sx>0?XINPUT_GAMEPAD_DPAD_RIGHT:XINPUT_GAMEPAD_DPAD_LEFT;combo=sx>0?"L1+stick right":"L1+stick left";}

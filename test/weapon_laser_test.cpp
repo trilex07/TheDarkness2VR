@@ -48,7 +48,7 @@ int main(){
             if(mode==1) {CHECK(q->subImage.imageRect.extent.width==1);CHECK(q->size.height>7.9f);}
             else {CHECK(q->subImage.imageRect.extent.width==16);CHECK(q->subImage.imageRect.offset.x==32);
                 CHECK(q->layerFlags&XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT);
-                CHECK(q->size.width==.018f&&q->size.height==.018f);}
+                CHECK(q->size.width==.023f&&q->size.height==.023f);}
 }
     }
     // Long-axis endpoint and dot share one finite aim ray across rotations.

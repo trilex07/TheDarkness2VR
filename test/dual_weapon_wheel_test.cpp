@@ -217,6 +217,19 @@ static void AmmoTests(const char* ppm) {
 }
 
 int main(int argc,char** argv) {
+    {
+        HandPick p;
+        p.Update(0,1,4,.2f);
+        CHECK(!p.Stick(.1f,.1f,4) && p.hover==2);
+        CHECK(p.Stick(0,1,4) && p.hover==0);
+        CHECK(p.Stick(1,0,4) && p.hover==1);
+        CHECK(p.Stick(0,-1,4) && p.hover==2);
+        CHECK(p.Stick(-1,0,4) && p.hover==3);
+        CHECK(p.Stick(0,0,4) && p.hover==3 && p.touched);
+        p.Reset();
+        CHECK(!p.Stick(0,0,4) && p.hover==-1 && !p.touched);
+        CHECK(p.Stick(.7f,.7f,8) && p.hover==1 && p.touched);
+    }
     HoldGateTests(); FlickTests(); SectorTests(); LoadoutTests();
     RasterTests(argc>1 ? argv[1] : nullptr);
     AmmoTests(argc>2 ? argv[2] : nullptr);

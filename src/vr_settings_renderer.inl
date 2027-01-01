@@ -220,7 +220,7 @@ struct VrSettingsRenderer {
             // A separate round swatch; the legacy beam still samples texel0.
             for(int y=0;y<16;++y)for(int x=0;x<16;++x) {
                 const float dx=x-7.5f,dy=y-7.5f;
-                texels[y*d2vr_settings::Width+32+x]=dx*dx+dy*dy<=49.f?0xFFFF4030:0;
+                texels[y*d2vr_settings::Width+32+x]=dx*dx+dy*dy<=16.f?0xFFFFABA0:(dx*dx+dy*dy<=49.f?0xFFFF3020:0);
             }
         }
         if(!acquired) {
