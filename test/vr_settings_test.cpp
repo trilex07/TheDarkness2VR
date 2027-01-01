@@ -81,6 +81,8 @@ int main(){
     };
     CHECK(click(80,30)==Action::None && settings.Options().page==11);
     CHECK(click(380,30)==Action::None);
+    CHECK(click(510,310)==Action::None && settings.Options().page==12);
+    CHECK(click(510,30)==Action::None && settings.Options().page==11);
     CHECK(click(80,85)==Action::ProfileCustom);
     CHECK(click(230,85)==Action::ProfileArcade);
     CHECK(click(390,85)==Action::ProfileHybrid);
@@ -120,6 +122,7 @@ int main(){
     CHECK(click(80,204)==Action::DotColor);
     CHECK(click(80,245)==Action::StartCalibration);
     CHECK(click(295,245)==Action::None && settings.Options().page==12);
+    CHECK(click(300,152)==Action::ShareControls);
     CHECK(click(80,225)==Action::ShareGaze && click(485,225)==Action::ClearSharedGaze);
     CHECK(click(530,30)==Action::None && settings.Options().page==4);
     CHECK(click(480,245)==Action::ResetCalibration);

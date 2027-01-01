@@ -49,7 +49,7 @@ enum class Action {None,NisToggle,NisLess,NisMore,Supersample,Voice,Text,HeadRel
     TxrfgFrameGen,TxrfgCrossGpu,DlssToggle,DlssPreset,DlssJitter,TxrfgRestore,
     LeftHanded,SwapSticks,ScreenHeight,ScreenDistance,DotSize,DotBrightness,DotColor,StartCalibration,
     CapturePoint,ResetCalibration,CancelCalibration,FitMinus,FitPlus,FitReset,HolsterMode,ReloadMode,ThrowStyle,ReachGrab,FingerCurl,WristSide,
-    ProfileCustom,ProfileArcade,ProfileHybrid,ProfileSimulation,ProfileReset,ShareGaze,ClearSharedGaze};
+    ProfileCustom,ProfileArcade,ProfileHybrid,ProfileSimulation,ProfileReset,ShareGaze,ClearSharedGaze,ShareControls};
 // Flat menu and cinema screen, in centimetres: height against the eyes, distance from them.
 inline int NextScreenHeight(int cm) {
     constexpr int steps[]={0,-10,-20,-30,-40,20,10};
@@ -65,7 +65,7 @@ inline bool SupersampleFits(unsigned width,unsigned height,unsigned percent) {
 }
 struct Preferences : txvr::profiles::Values {
     txvr::profiles::Bank profiles{};
-    unsigned profileReturn=0,requestedScale=100;
+    unsigned profileReturn=0,shareReturn=4,requestedScale=100;
     txvr::display::Pad pads[2]{};
     unsigned page=0,nisPercent=20,supersample=100,cinemaMode=0;
     bool nis=true,polishVoice=false,polishText=false,pending=false,failed=false;
@@ -80,7 +80,7 @@ struct Preferences : txvr::profiles::Values {
     txvr::hands::Profile fit{};
     unsigned fitRole=1,fitRow=0;
     txvr::Calibration calibration{};
-    enum class Share {None,Saved,Reset,Missing,Unknown} share=Share::None;
+    enum class Share {None,Saved,Reset,Missing,Unknown,Controls} share=Share::None;
     enum class Feedback {None,Retry,Restart,Saved,Reset,Missing} feedback=Feedback::None;
     uint64_t revision=1;
 };
@@ -99,6 +99,8 @@ constexpr Rect FitEntry{266,276,92,48},FitRole{24,10,295,44},FitReset{328,10,142
 inline Rect FitStep(unsigned row,bool plus){return {plus?532:24,65+int(row)*42,84,38};}
 constexpr Rect WristEntry{24,10,174,44},WristToggle{24,75,324,48};
 inline Rect GazeButton(int i){return {24+200*i,230,192,34};}
+constexpr Rect ProfileShareRect{402,295,214,48};
+constexpr Rect ShareControlsRect{24,133,592,52};
 constexpr Rect ShareSave{24,198,292,52},ShareClear{324,198,292,52};
 constexpr Rect ProfileResetRect{308,10,162,44};
 inline Rect ProfileField(unsigned i){return {24+int(i%2)*300,124+int(i/2)*56,292,48};}
@@ -228,8 +230,9 @@ public:
         const auto hit=pointer_.hit;
         if(preferences_.page==12){
             if(FitBack.Contains(hit.x,hit.y)){
-                preferences_.page=4;++preferences_.revision;return Action::None;
+                preferences_.page=preferences_.shareReturn;++preferences_.revision;return Action::None;
             }
+            if(ShareControlsRect.Contains(hit.x,hit.y))return Action::ShareControls;
             if(ShareSave.Contains(hit.x,hit.y))return Action::ShareGaze;
             if(ShareClear.Contains(hit.x,hit.y))return Action::ClearSharedGaze;
             return Action::None;
@@ -241,6 +244,10 @@ public:
         if(preferences_.page==11) {
             if(FitBack.Contains(hit.x,hit.y)){
                 preferences_.page=preferences_.profileReturn;++preferences_.revision;return Action::None;
+            }
+            if(ProfileShareRect.Contains(hit.x,hit.y)){
+                preferences_.share=Preferences::Share::None;
+                preferences_.shareReturn=11;preferences_.page=12;++preferences_.revision;return Action::None;
             }
             if(ProfileResetRect.Contains(hit.x,hit.y) && preferences_.profiles.modified(preferences_))
                 return Action::ProfileReset;
@@ -313,7 +320,7 @@ public:
             if(GazeButton(0).Contains(hit.x,hit.y))return Action::StartCalibration;
             if(GazeButton(1).Contains(hit.x,hit.y)){
                 preferences_.share=Preferences::Share::None;
-                preferences_.page=12;++preferences_.revision;return Action::None;
+                preferences_.shareReturn=4;preferences_.page=12;++preferences_.revision;return Action::None;
             }
             if(GazeButton(2).Contains(hit.x,hit.y))return Action::ResetCalibration;
         } else if(preferences_.page==0) {

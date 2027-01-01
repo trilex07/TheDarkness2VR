@@ -39,6 +39,7 @@
 #include "app_half_rate.h"
 #include "vr_handedness.h"
 #include "vr_settings.h"
+#include "txvr_controls_win.h"
 #include "double_shake_reload.h"
 #include "vr_gameplay_options.h"
 

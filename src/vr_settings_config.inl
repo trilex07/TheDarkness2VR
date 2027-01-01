@@ -1,5 +1,6 @@
 #include <atomic>
 #include "gaze_share.h"
+#include "txvr_controls_win.h"
 static std::atomic<unsigned> g_vrCinemaMode{0};
 static std::atomic<bool> g_wristEnabled{false};
 // Settings persist to the same absolute INI selected by LoadConfig. Resource
@@ -187,6 +188,12 @@ static void ApplyVrSettingsAction(d2vr_settings::Action action) {
     case Action::DotSize:o.dot.size=(o.dot.size+1)%4;ok=VrWrite("DotSize",o.dot.size);break;
     case Action::DotBrightness:o.dot.brightness=(o.dot.brightness+1)%3;ok=VrWrite("DotBrightness",o.dot.brightness);break;
     case Action::DotColor:o.dot.color=(o.dot.color+1)%4;ok=VrWrite("DotColor",o.dot.color);break;
+    case Action::ShareControls:{
+        const txvr::controls::Layout layout{o.leftHanded,o.swapSticks};
+        ok=txvr::controls::write(txvr::controls::File::Profile,layout.encode());
+        if(ok)o.share=Preferences::Share::Controls;
+        break;
+    }
     case Action::ShareGaze:case Action::ClearSharedGaze:{
         using Share=Preferences::Share;
         txeye::Device device{};txvr::Calibration::Ray measured{};XrPosef head{};

@@ -172,6 +172,17 @@ int main(){
         CHECK(d2vr_trim::current(txeye::Device::Frame).sx==0);
         CHECK(txeye::Correction::load(model).enabled);
         using Share=Preferences::Share;
+        tracked=false;
+        for(bool left:{false,true})for(bool swap:{false,true}){
+            o.leftHanded=left;o.swapSticks=swap;
+            ApplyVrSettingsAction(Action::ShareControls);
+            CHECK(!o.failed && o.share==Share::Controls);
+            auto layout=txvr::controls::offer();
+            CHECK(layout && layout->left==left && layout->swap==swap);
+        }
+        wchar_t controls[MAX_PATH]{};
+        swprintf_s(controls,L"%ls\\Controls.txt",folder);
+        CHECK(DeleteFileW(controls));
         CHECK(DeleteFileW(path));
         tracked=false;ApplyVrSettingsAction(Action::ShareGaze);CHECK(o.share==Share::Missing);
         tracked=true;model=txeye::Device::Unknown;ApplyVrSettingsAction(Action::ShareGaze);

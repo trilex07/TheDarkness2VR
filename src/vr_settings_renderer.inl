@@ -112,20 +112,21 @@ struct VrSettingsRenderer {
             using Share=Preferences::Share;
             const auto state=options.share;
             const auto message=options.failed?tr(L"Sprawd\u017a kalibracj\u0119 i zapis pliku.",L"Check your calibration and file permissions."):
+                state==Share::Controls?tr(L"Zapisano sterowanie. Uruchom Killing Floor 3.",L"Controls saved. Start Killing Floor 3."):
                 state==Share::Missing?tr(L"Brak aktualnych danych wzroku.",L"No fresh gaze data."):
                 state==Share::Unknown?tr(L"Nie rozpoznano modelu gogli.",L"Headset model not recognized."):
                 state==Share::Saved?tr(L"Skopiowano. Uruchom ponownie pozosta\u0142e gry.",L"Copied. Restart the other games."):
                 state==Share::Reset?tr(L"Wyzerowano wsp\u00f3ln\u0105 korekt\u0119.",L"Shared correction cleared."):
                 tr(L"Kopiuj przywraca profil z zapisanej kalibracji tej gry.",L"Copy restores the profile from this game's saved calibration.");
-            if(!Text(24,18,tr(L"Korekta dla innych mod\u00f3w",L"Gaze correction for other mods")) ||
+            if(!Text(24,18,tr(L"Profil Trilex VR",L"Trilex VR profile")) ||
                !button(FitBack,tr(L"Powr\u00f3t",L"Back")) ||
-               !SmallText(24,81,tr(L"Kalibracja automatycznie zapisuje profil dla tego modelu gogli.",L"Calibration automatically saves a profile for this headset model.")) ||
-               !SmallText(24,103,tr(L"Inne gry zapytaj\u0105 na pulpicie, czy go u\u017cy\u0107.",L"Other games will ask on the desktop before using it.")) ||
-               !SmallText(24,144,*txeye::status()?txeye::wide():tr(L"Brak danych wzroku",L"No fresh gaze data")) ||
+               !SmallText(24,81,tr(L"Kalibracja automatycznie zapisuje korekt\u0119 wzroku.",L"Calibration automatically saves your eye tracking correction.")) ||
+               !SmallText(24,103,tr(L"Sterowanie zapisz osobno przyciskiem poni\u017cej.",L"Save your control layout separately with the button below.")) ||
+               !button(ShareControlsRect,tr(L"Zapisz sterowanie: r\u0119ka i ga\u0142ki",L"Save controls: handedness and sticks")) ||
                !button(ShareSave,tr(L"Kopiuj korekt\u0119",L"Copy correction")) ||
-               !button(ShareClear,tr(L"Zeruj w innych modach",L"Clear in other mods")) ||
+               !button(ShareClear,tr(L"Zeruj korekt\u0119 wzroku",L"Clear shared gaze")) ||
                !SmallText(24,277,message) ||
-               !SmallText(24,318,tr(L"Zapisywane s\u0105 tylko dwa k\u0105ty. Dane pozostaj\u0105 na komputerze.",L"Only two angles are saved. They stay on this PC.")))return false;
+               !SmallText(24,318,tr(L"Zapis lokalny. Inne gry zapytaj\u0105 przed importem.",L"Saved on this PC. Other games ask before importing.")))return false;
         } else if(options.page==11) {
             using namespace txvr;
             const auto active=options.profiles.active;
@@ -149,10 +150,10 @@ struct VrSettingsRenderer {
                 throws[unsigned(options.throwStyle)],options.fingerCurl?tr(L"Palce: kontrolery",L"Fingers: Controllers"):
                 tr(L"Palce: gra",L"Fingers: Game"),watch[unsigned(options.wrist)]};
             for(unsigned i=0;i<6;++i)if(!button(ProfileField(i),fields[i]))return false;
-            if(!SmallText(24,300,options.failed?tr(L"B\u0142\u0105d zapisu. Zachowano poprzednie ustawienia.",L"Save failed. Previous settings kept."):
-                tr(L"Wybierz profil, aby go w\u0142\u0105czy\u0107. Zmiany zapisuj\u0105 si\u0119 osobno dla ka\u017cdego profilu.",
-                   L"Select a profile to activate it. Changes are saved separately for each profile.")) ||
-               !SmallText(24,325,tr(L"Kalibracja, r\u0119ka dominuj\u0105ca i grafika s\u0105 wsp\u00f3lne.",L"Calibration, handedness and graphics are shared.")))return false;
+            if(!SmallText(24,300,options.failed?tr(L"B\u0142\u0105d zapisu. Zachowano poprzednie opcje.",L"Save failed. Previous settings kept."):
+                tr(L"Ka\u017cdy profil zapami\u0119tuje zmiany osobno.",L"Each profile remembers its own changes.")) ||
+               !SmallText(24,325,tr(L"R\u0119ka i grafika s\u0105 wsp\u00f3lne dla profili gry.",L"Hand and video settings apply to all presets.")) ||
+               !button(ProfileShareRect,tr(L"Inne mody",L"Other mods")))return false;
         } else if(options.page==10) {
             using Side=txvr::wrist::Side;
             if(!Text(24,18,tr(L"HUD na nadgarstku",L"Wrist HUD")) ||

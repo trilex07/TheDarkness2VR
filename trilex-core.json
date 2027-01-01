@@ -1,10 +1,12 @@
 {
-  "version": "0.10.0",
+  "version": "0.11.0",
   "sha256_lf": {
     "tx_eye.h": "a2d59aa5b2d04ddbf781dd390182ac16b366bbd1b700ddb8fba9a2bde8e5db3d",
     "tx_eye_status.h": "48ad185ca2f32eed71a0465c6c2740427c751b67107cf3db01b03262d11c422d",
     "txvr_calibration.h": "739c23cee1772161b810ab83b4bbeb9e7b10a509ce2e68d0582d2f3e9fa31e24",
     "txvr_consent.h": "a029599d9e4acc75c8fd67464d1f2818d0f7fe0270a14258c0afdf737b44eebf",
+    "txvr_controls.h": "6f3c0b4034b0839658b6223e6712b5fb01d63722911504101accdcf2905abb26",
+    "txvr_controls_win.h": "7f556675b0ed010df612d9dbcd6abcac88fabf4256f6c277f8b1a0a5002898b9",
     "txvr_display.h": "fb41445ecdd173ab3427b7c814bab7deb8f3fc745511b807a22fc06cf32b8092",
     "txvr_eye_profile.h": "be118f357c5ef7dde5c867c6d02d8d97a0b1d150d9bdc2db9a43eb7406023961",
     "txvr_fingers.h": "5fef8db9332a556c4d55c2539f32986ba71fe70f88199f87424b446b35093d74",
@@ -12,6 +14,7 @@
     "txvr_hands.h": "d7ea0a50e32f62f9cea6f65834fc540b4a01bad403485ccf64bbbf53540e2c34",
     "txvr_holsters.h": "c5b49283468ce81e9263149ee7ab425dc7292fd889e8eebebc51c0f67b1ecc8a",
     "txvr_interaction.h": "04ea26b53ebde61e96490f29499b2bdcb2f519c6a0f929eaae8385e5e0108189",
+    "txvr_panel_prompt.h": "a5a488d390b4286338dae8e4c2fa707c52a22a6d45e26eeed63522f798a62f4c",
     "txvr_profiles.h": "88177246e982dcababb870c976dabbf5a8955d24a6d0609a4fa17b2364ea218c",
     "txvr_reach.h": "877fb332923aa05c93e1564e74596365f937e1d32df115112da2179224e930e1",
     "txvr_reload.h": "91633955ddf1ff029436540b4709b646649002472568102569a47b92348de1a1",
