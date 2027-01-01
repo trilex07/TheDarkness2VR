@@ -70,7 +70,10 @@ static void PublishNativeThrow(bool context,bool newGrab,bool requested,d2vr_inp
     // Gaze or controller aim selects a target. Store the stroke separately
     // so a release without a target follows the measured motion.
     float assist=g_throwTargetAssist ? 1.f : g_throwAimAssist;
-    if(requested && g_gazeThrow && !buttonThrow) {
+    // Taps use the same live aim source as acquisition. The guide always
+    // means controller, even on headsets that supply eye tracking.
+    const bool tapGaze=tapThrow && g_gazeGrab && !g_tentacleControllerGuide;
+    if(requested && g_gazeThrow && !buttonThrow && (!tapThrow || tapGaze)) {
         XrVector3f gaze{};
         XrVector3f gazeOrigin{};
         const bool usedGaze=TentacleGazeWorldRay(gazeOrigin,gaze);
@@ -78,12 +81,13 @@ static void PublishNativeThrow(bool context,bool newGrab,bool requested,d2vr_inp
         if(usedGaze) { aim={gaze.x,gaze.y,gaze.z}; assist=g_throwTargetAssist ? 1.f : g_gazeThrowAssist; }
         // Without gaze, aim along the head: at the end of an overhand throw
         // the controller points 30-50 deg down (owner L4 2026-12-08).
-        if(!usedGaze && g_throwHeadAim && g_haveViews) {
+        const bool useHead=!tapThrow && !usedGaze && g_throwHeadAim && g_haveViews;
+        if(useHead) {
             const auto head=HeadCenterPose(g_eyePose[0],g_eyePose[1]);
             const auto f=RotVec(head.orientation,0,0,-1);
             aim={f.x,f.y,f.z};origin=head.position;
         }
-        Log("[GazeThrow] release aim from %s assist=%.2f",usedGaze ? "gaze" : g_throwHeadAim ? "head" : "controller",assist);
+        Log("[GazeThrow] release aim from %s assist=%.2f",usedGaze ? "gaze" : useHead ? "head" : "controller",assist);
     }
     if(!context || newGrab || !g_hands[0].valid || !g_headGeometry || !g_headGeometryReferenceValid) {
         ResetNativeThrow(); return;
@@ -95,7 +99,7 @@ static void PublishNativeThrow(bool context,bool newGrab,bool requested,d2vr_inp
     d2vr_input::Vec3 direction{};
     const float aimLength=d2vr_input::Length(aim);
     // Neither has a stroke: the object follows the aim. A button throw uses the
-    // hand, a tap the same gaze/head aim as a swing.
+    // hand, a tap uses gaze or controller aim like a grab.
     const bool direct=buttonThrow || tapThrow;
     const bool directionValid=direct ?
         ((tapThrow || g_hands[0].aimValid) && std::isfinite(aimLength) && aimLength>=.5f && aimLength<=1.5f) :

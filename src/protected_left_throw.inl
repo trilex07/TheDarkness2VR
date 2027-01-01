@@ -103,7 +103,7 @@ static void ApplyProtectedLeftThrow(XINPUT_GAMEPAD& gp,const d2vr_input::GripRet
         g_hands[0].valid,false,g_hands[0].squeeze,0,{p.x,p.y,p.z},g_hands[0].motion.velocity,{},
         g_trackedFrame.state.predictedDisplayTime*1e-9,context?owner.grab:d2vr_input::GrabFeedback::Unknown,
         {forward.x,forward.y,forward.z},g_deferredGripRetry && retry.Allows(),leftStickClick,buttonAllowed,
-        g_tentacleTapThrow && propHeld);
+        g_tentacleTapThrow && propHeld,g_tentacleTapThrow);
     // LB drives the native action. The optional aimed throw also consumes its L3 chord.
     gp.wButtons&=~XINPUT_GAMEPAD_LEFT_SHOULDER;
     if(out.ownsThrowClick && retry.Allows())gp.wButtons&=~XINPUT_GAMEPAD_LEFT_THUMB;
@@ -111,7 +111,7 @@ static void ApplyProtectedLeftThrow(XINPUT_GAMEPAD& gp,const d2vr_input::GripRet
     PublishNativeThrow(context && !g_protectedLeftTentacle.paused,out.grab,out.throwObject,
         out.throwVelocity,out.throwAim,true,out.buttonThrow,out.tapThrow);
     if(out.grab || out.throwObject)
-        Log("[ProtectedLeftThrow] stock LB pulse grab=%d throw=%d tap=%d; left aim/swing only, right controller independent",int(out.grab),int(out.throwObject),int(out.tapThrow));
+        Log("[ProtectedLeftThrow] stock LB pulse grab=%d throw=%d tap=%d; right controller independent",int(out.grab),int(out.throwObject),int(out.tapThrow));
 }
 #else
 static bool ProtectedThrowFireOwned(void*) {return false;}

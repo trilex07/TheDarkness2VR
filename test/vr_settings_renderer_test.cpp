@@ -255,10 +255,10 @@ int main(){
     }
     // Left-handed mode and swapped sticks: both rows, hints that name the
     // controls the player will use, and no label outside its row or the panel.
-    for(bool polish:{false,true})for(unsigned bits=0;bits<4;++bits) {
+    for(bool tap:{false,true})for(bool polish:{false,true})for(unsigned bits=0;bits<4;++bits) {
         const bool lh=(bits&1)!=0,ss=(bits&2)!=0;
         Reset();auto& o=g_vrSettings.Options();o.polishText=polish;o.page=2;o.leftHanded=lh;o.swapSticks=ss;
-        o.tentacleControllerGuide=o.tentacleButtonThrow=false;
+        o.tentacleTapThrow=tap;o.tentacleControllerGuide=o.tentacleButtonThrow=false;
         o.headRelativeMovement=true;++o.revision; // longest left label
         drawnText.clear();drawnBoxes.clear();CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
         const auto has=[&](const std::wstring& text){return std::find(drawnText.begin(),drawnText.end(),text)!=drawnText.end();};
@@ -269,11 +269,17 @@ int main(){
         CHECK(has(polish?(lh?L"[ ] Celowanie mack\u0105 praw\u0105 r\u0119k\u0105":L"[ ] Celowanie mack\u0105 lew\u0105 r\u0119k\u0105"):
             (lh?L"[ ] Right-hand tentacle aiming guide":L"[ ] Left-hand tentacle aiming guide")));
         if(!polish) {
-            CHECK(has(off+L": grab and throw (where you look). "+gun+L" + swing: slash."));
+            if(tap) {
+                CHECK(has(off+L": grab, tap again: throw. "+gun+L" + swing: slash."));
+                CHECK(has(L"Grab and tap throw: gaze or hand. Guide on: hand only."));
+            } else CHECK(has(off+L": grab and throw (where you look). "+gun+L" + swing: slash."));
             CHECK(has(off+L" + "+(ss?L"left":L"right")+L" stick direction: D-pad (execution choice)."));
             CHECK(has(gun+L" + face buttons: set in ini [Input] ComboR1*."));
         } else {
-            CHECK(has(off+L": chwyt i rzut (tam gdzie patrzysz). "+gun+L" + machni\u0119cie: ci\u0119cie."));
+            if(tap) {
+                CHECK(has(off+L": chwyt, kr\u00f3tko jeszcze raz: rzut. "+gun+L" + machni\u0119cie: ci\u0119cie."));
+                CHECK(has(L"Chwyt i kr\u00f3tki rzut: wzrok lub kontroler. Celownik: kontroler."));
+            } else CHECK(has(off+L": chwyt i rzut (tam gdzie patrzysz). "+gun+L" + machni\u0119cie: ci\u0119cie."));
             CHECK(has(off+L" + "+(ss?L"lewa":L"prawa")+L" ga\u0142ka w kierunek: krzy\u017cak (wyb\u00f3r egzekucji)."));
         }
         using namespace d2vr_settings;

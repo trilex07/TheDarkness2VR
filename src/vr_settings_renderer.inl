@@ -153,7 +153,9 @@ struct VrSettingsRenderer {
                        tr(L"%s: chwyt i rzut (tam gdzie patrzysz). %s + machni\u0119cie: ci\u0119cie.",L"%s: grab and throw (where you look). %s + swing: slash."),offGrip,gunGrip)) ||
                    !SmallText(28,291,text(tr(L"%s + %s ga\u0142ka w kierunek: krzy\u017cak (wyb\u00f3r egzekucji).",L"%s + %s stick direction: D-pad (execution choice)."),offGrip,ss?tr(L"lewa",L"left"):tr(L"prawa",L"right"))) ||
                    !SmallText(28,307,text(tr(L"%s + \u25cb/\u2715/\u25a1/\u25b3: ustaw w ini [Input] ComboR1*.%s",L"%s + face buttons: set in ini [Input] ComboR1*.%s"),gunGrip,L"")) ||
-                   !SmallText(28,323,tr(L"Ci\u0119cie i rzut celuj\u0105 g\u0142ow\u0105: SlashHeadAim / ThrowHeadAim.",L"Slash and throw aim with the head: SlashHeadAim / ThrowHeadAim.")))return false;
+                   !SmallText(28,323,options.tentacleTapThrow?
+                    tr(L"Chwyt i kr\u00f3tki rzut: wzrok lub kontroler. Celownik: kontroler.",L"Grab and tap throw: gaze or hand. Guide on: hand only."):
+                    tr(L"Ci\u0119cie i rzut celuj\u0105 g\u0142ow\u0105: SlashHeadAim / ThrowHeadAim.",L"Slash and throw aim with the head: SlashHeadAim / ThrowHeadAim.")))return false;
             } else {
                 const auto tc=d2vr_txfg::LoadLive();
                 const Rect r0=OptSettingRect(0),r1=OptSettingRect(1),r2=OptSettingRect(2);

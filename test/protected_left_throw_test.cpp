@@ -47,6 +47,7 @@ static bool cinemaScene=false;
 static bool CinemaSceneThisFrame(){return cinemaScene;}
 static bool g_gazeThrow=false;static float g_gazeThrowAssist=.85f;
 static bool testGaze=false;
+static bool g_gazeGrab=true,g_tentacleControllerGuide=false;
 // Head aim off: this fixture checks the controller aim path.
 static bool g_throwHeadAim=false;
 static XrPosef g_eyePose[2]={{{0,0,0,1},{}},{{0,0,0,1},{}}};
@@ -175,7 +176,7 @@ static void TapThrowCases() {
     __declspec(align(16)) float v[4]={3,4,0,.75f};
     CHECK(ResolveProtectedThrowVelocity(fire,v));CHECK(std::fabs(v[0])<1e-5f && std::fabs(v[2]-5)<1e-5f);
     // No eye tracking: point the hand forward and turn the head 90 degrees.
-    // Compare the shipping fallback with the controller-only override.
+    // Head aim is reserved for swings. Taps follow the acquisition hand.
     for(bool head : {false,true}) {
         Reset();g_tentacleTapThrow=g_gazeThrow=g_throwTargetAssist=true;
         g_throwHeadAim=head;
@@ -183,13 +184,22 @@ static void TapThrowCases() {
         CHECK(tap(120));
         __declspec(align(16)) float release[4]={3,4,0,.75f};
         CHECK(ResolveProtectedThrowVelocity(fire,release));
-        CHECK(std::fabs(release[0]-(head?5.f:0.f))<1e-4f);
-        CHECK(std::fabs(release[2]-(head?0.f:5.f))<1e-4f);
+        CHECK(std::fabs(release[0])<1e-4f);
+        CHECK(std::fabs(release[2]-5.f)<1e-4f);
         CHECK(std::fabs(release[1])<1e-5f && release[3]==.75f);
     }
     g_eyePose[0].orientation={0,0,0,1};
     g_throwHeadAim=g_throwTargetAssist=false;
-    // A second short press on an empty grab inside the acquisition grace
+    // Distinguish gaze (forward) from a controller pointed to the right.
+    for(int mode=0;mode<4;++mode) {
+        Reset();g_tentacleTapThrow=testGaze=true;
+        g_gazeThrow=mode!=3;g_gazeGrab=mode!=2;g_tentacleControllerGuide=mode==1;
+        g_hands[0].aim.orientation={0,-.70710678f,0,.70710678f};
+        CHECK(tap(120));
+        CHECK(g_nativeThrowToken.direction[mode==0?2:0]>.9999f);
+    }
+    g_gazeGrab=true;g_tentacleControllerGuide=false;
+    // With retry explicitly disabled, a second press inside acquisition grace
     // produces neither a new grab nor a throw, with or without tap throwing.
     for(bool enabled : {false,true}) {
         Reset();g_tentacleTapThrow=enabled;g_hands[0].aimValid=true;
@@ -202,6 +212,28 @@ static void TapThrowCases() {
             CHECK(!g_nativeThrowToken.until);
         }
         CHECK(Step(760,1,0,0).wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER);
+    }
+    // A released retry survives until the first safe frame, but never
+    // turns a late success, lost focus or an unknown sample into a throw.
+    for(int cancel=0;cancel<5;++cancel) {
+        Reset();g_tentacleTapThrow=g_deferredGripRetry=g_hands[0].aimValid=true;
+        gameplay.grab=d2vr_input::GrabFeedback::Empty;gameplay.grabEntity=0;
+        Step(0,0,0,0);
+        CHECK(Step(20,1,0,0).wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER);
+        for(unsigned t=40;t<=1500;t+=20) {
+            if(t==420) {
+                if(cancel==1)gameplay.grab=d2vr_input::GrabFeedback::Busy;
+                if(cancel==2)retryContext.focused=false;
+                if(cancel==3)gameplay.grab=d2vr_input::GrabFeedback::Unknown;
+                if(cancel==4)retryContext.support=true;
+            }
+            if(t==460){retryContext={true};gameplay.grab=d2vr_input::GrabFeedback::Empty;}
+            const auto gp=Step(t,t>=220 && t<340?1.f:0.f,0,0);
+            // The exact 120 ms boundary can round either way in XR seconds.
+            if(t>=160 && (cancel || t!=800))
+                CHECK(bool(gp.wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER)==(!cancel && t>=680 && t<800));
+            CHECK(!g_nativeThrowToken.until);
+        }
     }
     Reset();g_tentacleTapThrow=true;CHECK(!tap(500) && !g_nativeThrowToken.until); // a long hold keeps the object
     for(int blocked=0;blocked<4;++blocked) {

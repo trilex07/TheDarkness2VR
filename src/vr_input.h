@@ -320,7 +320,7 @@ struct TentacleOutput {
     bool leftButton=false, rightButton=false, ownsRightStick=false;
     float slashX=0,slashY=0;
 };
-// Only the opt-in deferred edge uses this ownership receipt. Existing native
+// Only the deferred edge uses this ownership receipt. Existing native
 // grab/throw, support, heart and menu routing retain their separate policies.
 struct GripRetryContext {
     bool focused=false,menu=false,wheel=false,heart=false,support=false;
@@ -351,7 +351,7 @@ struct Tentacles {
     TentacleOutput Update(bool context,bool pause,bool leftValid,bool rightValid,
         float leftGrip,float rightGrip,Vec3 leftPosition,Vec3 leftVelocity,
         Vec3 rightVelocity,double time,GrabFeedback feedback=GrabFeedback::Unknown,Vec3 leftAim={},bool allowDeferredGrab=false,
-        bool aimThrowPressed=false,bool aimThrowAllowed=false,bool tapThrowAllowed=false) {
+        bool aimThrowPressed=false,bool aimThrowAllowed=false,bool tapThrowAllowed=false,bool bufferReleasedGrab=false) {
         TentacleOutput out;
         const bool aimThrowEdge=aimThrowPressed && !aimThrowDown;
         aimThrowDown=aimThrowPressed;
@@ -383,8 +383,8 @@ struct Tentacles {
             const bool wasDeferredGrab=deferredGrab;
             if(!allowDeferredGrab || feedback!=GrabFeedback::Empty || awaitingThrowAck || throwAt)
                 deferredGrab=false;
-            // Give the native animation/query time to acquire. By default an
-            // EMPTY acknowledgement only permits the next grip press. Opt-in
+            // Give the native animation/query time to acquire. With retry disabled an
+            // EMPTY acknowledgement only permits the next grip press. Enabled
             // retry retains only a distinct new edge until this same grace ends.
             // A delayed native BUSY after a throw is still the old object.
             // It cannot silently become a new hold. A deliberate grip press
@@ -395,7 +395,9 @@ struct Tentacles {
                time>=ignoreFeedbackUntil && time>=leftUntil && !throwAt) holdingIntent=false;
             if(leftGrip<.35f) leftArmed=true;
             const bool down=leftGrip>(leftDown ? .35f:.65f);
-            if(!down)deferredGrab=false;
+            // A quick second tap may end before the game confirms the first
+            // attempt. Keep one edge only while every sample still says Empty.
+            if(!down && !bufferReleasedGrab)deferredGrab=false;
             if(leftArmed && down && !leftDown && !throwAt) {
                 if(awaitingThrowAck) {
                     holdingIntent=feedback==GrabFeedback::Busy;
@@ -415,7 +417,7 @@ struct Tentacles {
                 recentVelocity=pendingThrowVelocity={};
                 pendingThrowAim={}; throwStroke.Reset();
             }
-            if(deferredGrab && down && leftDown && !holdingIntent &&
+            if(deferredGrab && (bufferReleasedGrab || (down && leftDown)) && !holdingIntent &&
                time-grabAt>=.65 && time>=leftUntil && !throwAt) {
                 deferredGrab=false;out.grab=true;leftUntil=time+.12;
                 holdingIntent=true;grabAt=time;grabPosition=leftPosition;

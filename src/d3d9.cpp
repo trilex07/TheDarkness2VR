@@ -224,10 +224,10 @@ bool g_gazeGrab=true;             // [EyeTracking] GazeGrab: tentacle grab acqui
 bool g_throwTargetAssist=true;
 static std::atomic<bool> g_slashHeadAim{true}; // [Input] SlashHeadAim: right slash aims along the head
 static bool g_autoLevelPitch=true; // [Input] AutoLevelPitch: steer a tilted game camera back to level
-static bool g_throwHeadAim=true; // [Input] ThrowHeadAim: without gaze, throws follow the head, not the controller
+static bool g_throwHeadAim=true; // [Input] ThrowHeadAim: without gaze, swings follow the head, not the controller
 static bool g_throwStrokeFallback=false; // [Input] ThrowStrokeFallback: untargeted throw follows the swing (old) instead of aim
 static float g_throwTargetConeDeg=5.f;    // [Input] ThrowTargetConeDeg: target assist cone around aim, 0 = no target snap
-static bool g_deferredGripRetry=false; // [Input] DeferredGripRetry, protected path only
+static bool g_deferredGripRetry=true; // [Input] DeferredGripRetry, protected path only
 static bool g_mirrorHands=false; // [VRSettings] MirrorHands: left-handed mode shows each hand model on its own side
 static bool g_laserFromBarrel=false; // [VRSettings] LaserFromBarrel: the beam starts at the barrel, same end point
 static bool g_tentacleTapThrow=false; // [Input] TentacleTapThrow: a second short grip press throws a held prop
@@ -1013,7 +1013,7 @@ void LoadConfig() {
     g_autoLevelPitch = GetPrivateProfileIntA("Input", "AutoLevelPitch", 1, chosenIni) != 0;
     g_throwTargetConeDeg = float(std::min(12u,(unsigned)GetPrivateProfileIntA("Input", "ThrowTargetConeDeg", 5, chosenIni)));
     Log("[ThrowAim] targetAssist=%d coneDeg=%.0f strokeFallback=%d (untargeted throws follow aim unless strokeFallback=1)",int(g_throwTargetAssist),g_throwTargetConeDeg,int(g_throwStrokeFallback));
-    g_deferredGripRetry = GetPrivateProfileIntA("Input", "DeferredGripRetry", 0, chosenIni) != 0;
+    g_deferredGripRetry = GetPrivateProfileIntA("Input", "DeferredGripRetry", 1, chosenIni) != 0;
     g_tentacleTapThrow = GetPrivateProfileIntA("Input", "TentacleTapThrow", 0, chosenIni) != 0;
     Log("[TentacleTapThrow] enabled=%d",int(g_tentacleTapThrow));
     g_mirrorHands = GetPrivateProfileIntA("VRSettings", "MirrorHands", 0, chosenIni) != 0;
