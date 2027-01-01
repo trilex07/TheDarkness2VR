@@ -45,6 +45,11 @@ int main(){
     {
         auto& o=g_vrSettings.Options();
         using F=Preferences::Feedback;
+        CHECK(!o.fingerCurl);
+        for(bool state:{true,false}) {
+            ApplyVrSettingsAction(Action::FingerCurl);
+            o={};LoadVrPreferences(g_activeIni);CHECK(o.fingerCurl==state);
+        }
         CHECK(!o.reachGrab);
         for(bool state:{true,false}) {
             ApplyVrSettingsAction(Action::ReachGrab);

@@ -2,6 +2,7 @@
 // stack matrix before native dirty-transform/bounds/physics updates. Change
 // that stack value only: local +180 and world +140 are different spaces.
 struct NativeWeaponPose {
+    txvr::fingers::Input fingers{};
     bool valid=false; ULONGLONG time=0;
     float local[16]{};
 };

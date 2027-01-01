@@ -7,6 +7,35 @@ static bool CopyProtectedHandPoses(DWORD camera,NativeWeaponPose (&poses)[2]);
 static bool CopyProtectedWeaponHandPose(DWORD camera,unsigned hand,XrPosef& pose);
 static bool ProtectedTwoHandSupportOwner(DWORD camera,void** gun);
 static volatile LONG g_twoHandSupportIntent=0;
+// Model-space FP arms. Resolve each joint by name, never by mesh palette order.
+// The thumb (13..15), sockets and the other arm stay in the native pose.
+static void CurlFreeHand(float bones[][16],const BYTE* records,int wrist,txvr::fingers::Input input) {
+    using namespace txvr::fingers;
+    if(!analog(input.index) && !analog(input.grip))return;
+    int joints[15]{};
+    const bool left=wrist==5;
+    for(int bone=wrist+1;bone<=wrist+15;++bone){
+        const auto name=*reinterpret_cast<const char* const*>(records+bone*12);
+        if(!name || strncmp(name,left?"GAME_L1_FINGER":"GAME_R1_FINGER",14))return;
+        const auto suffix=name+14;
+        if(suffix[0]<'1'||suffix[0]>'9')return;
+        int n=suffix[0]-'0';
+        if(suffix[1]){
+            if(n!=1 || suffix[1]<'0' || suffix[1]>'5' || suffix[2])return;
+            n=10+suffix[1]-'0';
+        }
+        if(joints[n-1])return;
+        joints[n-1]=bone;
+    }
+    const float sign=left?-1.f:1.f;
+    const auto forward=read(bones[wrist])*sign,inward=read(bones[wrist]+8)*sign;
+    for(int f=0;f<4;++f){
+        float chain[3][16];
+        for(int i=0;i<3;++i)memcpy(chain[i],bones[joints[3*f+i]],64);
+        if(curl(chain,forward,inward,f?input.grip:input.index))
+            for(int i=0;i<3;++i)memcpy(bones[joints[3*f+i]],chain[i],64);
+    }
+}
 // Shared guarded IK. Legacy triggers remain separate from the protected
 // private-instance packer in protected_hands.inl; neither is implicitly enabled.
 static bool g_nativeHandsInstalled=false;
@@ -275,8 +304,7 @@ static bool ApplyNativeHandsChecked(void* receiver,DWORD cameraVtable,void* expe
             memcpy(bones[43],native[43],64);memcpy(bones[21],native[21],64);
             if(rightSolved){d2vr_math::Multiply(cal.right,rightTarget,wrist);socket(43,27);}
             if(leftSolved){d2vr_math::Multiply(useSupport ? cal.support:cal.left,useSupport ? rightTarget:leftTarget,wrist);socket(21,5);}
-            // Each role edits both sides: its hand here, its gun socket there.
-            rightSolved=leftSolved=rightSolved || leftSolved;
+
         } else if(rightValid) {
             d2vr_math::Multiply(cal.right,rightTarget,wrist);
             rightSolved=d2vr_hands::PoseArm(bones,25,26,27,44,45,wrist);
@@ -289,6 +317,19 @@ static bool ApplyNativeHandsChecked(void* receiver,DWORD cameraVtable,void* expe
         if(!rightSolved && !leftSolved) {
             ReleaseSRWLockExclusive(&g_nativeHandsLock);locked=false;return false;
         }
+#ifdef D2VR_MATCHED_CAPTURE
+        // Both solved flags still refer to the controller roles. Apply only
+        // to the corresponding anatomical wrist, after the optional mirror.
+        if(protectedRoute && !sample.nativeTraversal) {
+            if(leftSolved && !support && !sample.offHandEquipped && !sample.entities[1] &&
+               !sample.alternateHeldTarget && !sample.demonHold && sample.grab!=d2vr_input::GrabFeedback::Busy)
+                CurlFreeHand(bones,records,mirror?27:5,left.fingers);
+            if(rightSolved && !sample.mainHandEquipped && !sample.entities[0])
+                CurlFreeHand(bones,records,mirror?5:27,right.fingers);
+        }
+#endif
+        // Each mirrored role edits both sides: its hand here, its gun socket there.
+        if(mirror)rightSolved=leftSolved=true;
         const bool rightChanged=rightSolved && memcmp(bones+24,palette+24*16,22*64)!=0;
         const bool leftChanged=leftSolved && memcmp(bones+2,palette+2*16,22*64)!=0;
         if(!rightChanged && !leftChanged) {

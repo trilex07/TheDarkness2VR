@@ -4433,7 +4433,7 @@ struct TrackedHand {
     XrPosef grip{}, aim{};
     XrSpaceLocationFlags flags=0;
     bool valid=false,gripValid=false,aimValid=false;
-    float squeeze=0;
+    float squeeze=0,trigger=0;
     d2vr_input::Motion motion;
 };
 // Indexed by ROLE, not by side: [1]=weapon hand (native right hand, slot 0 gun,
@@ -5271,6 +5271,7 @@ bool SyncOpenXRGamepad(XINPUT_STATE* out) {
     gp.bLeftTrigger = static_cast<BYTE>(lt * 255.f);
     gp.bRightTrigger = static_cast<BYTE>(rt * 255.f);
     LocateTrackedHands(); // current grip sample also owns the triangle modifier
+    g_hands[0].trigger=lt;g_hands[1].trigger=rt;
     const bool physicalA=ReadBool(lowerFace[abSide],handPath[abSide]);
     // Chords (owner request 2026-12-08):
     //  (default hands; both chords follow the off hand / weapon hand roles)

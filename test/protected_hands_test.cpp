@@ -12,6 +12,8 @@ static d2vr_handed::Switch g_handed;static bool g_mirrorHands=false;
 #include "../src/native_aim_math.h"
 #include "../src/native_view_instance.h"
 #include "../src/native_view_code_clone.h"
+#include "../src/txvr_fingers.h"
+static struct Settings {bool fingerCurl=false; Settings& Options(){return *this;}} g_vrSettings;
 #include "actual_hands_types.inl"
 static unsigned checks=0,originalCalls=0;
 #define CHECK(x) do{++checks;if(!(x)){printf("FAIL line%d %s\n",__LINE__,#x);exit(1);}}while(0)
@@ -36,7 +38,7 @@ static const float* StabilizedCameraWorld(const void* p,float (&)[16]){return re
 static bool g_cameraShakeTrace=false;static ULONGLONG g_cameraShakeTraceStart=0;
 static XrPosef g_headGeometryReference{{0,0,0,1},{}};
 static d2vr_input::Tentacles g_protectedLeftTentacle,g_protectedRightTentacle;
-static struct {bool gripValid=true;XrPosef grip{{0,0,0,1},{}};} g_hands[2];
+static struct {bool gripValid=true;float trigger=0,squeeze=0;XrPosef grip{{0,0,0,1},{}};} g_hands[2];
 static bool equippedAim[2]{};
 static XrPosef weaponAim[2]{};
 static bool CopyProtectedWeaponHandPose(DWORD,unsigned hand,XrPosef& pose) {
@@ -217,12 +219,64 @@ static void __fastcall Original(void* self,void*,void* argument){
     SetLastError(0x87654321);
 }
 template<class F>static void Reject(F change){Reset();change();CHECK(!Apply());CHECK(!memcmp(palette,pristine,sizeof(palette)));}
+static void FingerCases() {
+    char* path=nullptr;size_t len=0;
+    CHECK(_dupenv_s(&path,&len,"D2VR_BIND_TEST")==0);
+    if(!path)return;
+    Reset();
+    FILE* fp=nullptr;CHECK(!fopen_s(&fp,path,"rb"));free(path);
+    for(int i=0;i<42;++i){
+        char name[24];float inverse[16];
+        CHECK(fread(name,1,24,fp)==24 && name[23]==0 && fread(inverse,1,64,fp)==64);
+        for(int j=0;j<46;++j)if(!strcmp(name,names[j].name))CHECK(d2vr_math::Invert(inverse,palette[j]));
+    }
+    fclose(fp);
+    float base[130][16],closed[130][16];
+    CHECK(Apply());memcpy(base,palette,sizeof(base));
+    g_vrSettings.fingerCurl=true;g_hands[0].trigger=1;g_hands[1].squeeze=1;
+    CHECK(Apply());memcpy(closed,palette,sizeof(closed));
+    for(int i=0;i<130;++i) {
+        const bool changed=(i>=6 && i<=8) || (i>=31 && i<=39);
+        CHECK((memcmp(base[i],closed[i],64)!=0)==changed);
+        if(!changed)continue;
+        CHECK(d2vr_hands::Valid(closed[i]));
+        const int wrist=i<21?5:27;
+        using namespace txvr::fingers;
+        const V inward=read(base[wrist]+8)*(wrist==5?-1.f:1.f);
+        if(i==7 || i==38 || i==35 || i==32)
+            CHECK(dot(read(closed[i]+12)-read(base[i]+12),inward)>.005f);
+    }
+    for(int i=0;i<100;++i){CHECK(Apply());CHECK(!memcmp(closed,palette,sizeof(closed)));}
+    g_nativeGameplay.mainHandEquipped=g_nativeGameplay.offHandEquipped=true;
+    CHECK(Apply());CHECK(!memcmp(palette,base,sizeof(base)));
+    g_nativeGameplay.mainHandEquipped=g_nativeGameplay.offHandEquipped=false;
+    g_nativeGameplay.grab=d2vr_input::GrabFeedback::Busy;
+    CHECK(Apply());CHECK(!memcmp(palette+2,base+2,22*64));
+    CHECK(!memcmp(palette+24,closed+24,22*64));
+    g_nativeGameplay.grab=d2vr_input::GrabFeedback::Empty;
+    g_twoHandSupportIntent=1;CHECK(Apply());CHECK(!memcmp(palette+2,base+2,22*64));g_twoHandSupportIntent=0;
+    g_hands[0].trigger=g_hands[1].squeeze=0;
+    CHECK(Apply());CHECK(!memcmp(base,palette,sizeof(base)));
+    g_mirrorHands=true;d2vr_handed::HandMap map;map.leftHanded=true;g_handed.Start(map);
+    g_hands[1].grip.position.x=-.5f;g_hands[0].grip.position.x=.5f;
+    CHECK(Apply());memcpy(closed,palette,sizeof(closed));
+    g_hands[0].trigger=1;g_hands[1].squeeze=1;
+    CHECK(Apply());
+    for(int i=0;i<130;++i)
+        CHECK((memcmp(closed[i],palette[i],64)!=0)==((i>=9 && i<=17) || (i>=40 && i<=42)));
+    g_mirrorHands=false;g_handed.Start({});
+    g_hands[1].grip.position.x=.5f;g_hands[0].grip.position.x=-.5f;
+    names[6].name=names[7].name;CHECK(Apply());CHECK(!memcmp(palette+2,base+2,22*64));
+    g_vrSettings.fingerCurl=false;g_hands[0].trigger=g_hands[1].squeeze=0;
+    puts("PASS finger flexion on local bind pose, isolation, pressure release, 100 repeated packs");
+}
 int main(int argc,char** argv){
     CHECK(argc==1||argc==2);
     resource=static_cast<BYTE*>(HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,0x620));CHECK(resource);
     for(auto& entry:sourceTable)entry=reinterpret_cast<void*>(&Original);
     CHECK(g_protectedHandsTable.Prepare(sourceTable,96,0xEC/4,reinterpret_cast<void*>(&ProtectedHandsPackHook),g_nativeImageGuard));
     g_protectedHandsPrivateReady=true;
+    FingerCases();
     Reset();CHECK(Apply());CHECK(Near(palette[5][12],-.5f)&&Near(palette[27][12],.5f));
     CHECK(Near(palette[5][13],.2f)&&Near(palette[27][14],.1f));
     Reset();g_gameUnitsPerMeter=.5f;CHECK(Apply());

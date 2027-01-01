@@ -239,7 +239,14 @@ int main(){
         }
         else if(page==8)SaveBitmap(polish?"reload-pl.bmp":"reload-en.bmp");
         else if(page==7)SaveBitmap(polish?"holsters-pl.bmp":"holsters-en.bmp");
-        else if(page==6)SaveBitmap(polish?"hands-pl.bmp":"hands-en.bmp");
+        else if(page==6) {
+            CHECK(contains(polish?L"Palce: gra":L"Fingers: Game"));
+            o.fingerCurl=true;++o.revision;drawnText.clear();
+            CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
+            CHECK(contains(polish?L"Palce: kontrolery":L"Fingers: Controllers"));
+            SaveBitmap(polish?"hands-pl.bmp":"hands-en.bmp");
+            o.fingerCurl=false;
+        }
         else SaveBitmap(polish?(page==4?"aim-pl.bmp":"wizard-pl.bmp"):(page==4?"aim-en.bmp":"wizard-en.bmp"));
     }
     // Exercise actual TextOut calls for every page and language, including errors.

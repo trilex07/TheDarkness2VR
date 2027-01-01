@@ -46,7 +46,12 @@ static void PublishProtectedHandPoses() {
             // the visible grip even when both controller poses are valid.
             for(unsigned hand=0;hand<2;++hand)if(g_hands[hand].gripValid) {
                 XrPosef grip=d2vr_fit::pose(hand,g_hands[hand].grip,false);
-                CopyProtectedWeaponHandPose(owner.camera,hand,grip);
+                const bool weapon=CopyProtectedWeaponHandPose(owner.camera,hand,grip);
+                if(g_vrSettings.Options().fingerCurl && !weapon && !owner.nativeTraversal &&
+                   !(hand?owner.mainHandEquipped:owner.offHandEquipped) && !owner.entities[1-hand] &&
+                   (hand || (!owner.alternateHeldTarget && !owner.demonHold &&
+                    owner.grab!=d2vr_input::GrabFeedback::Busy && !InterlockedCompareExchange(&g_twoHandSupportIntent,0,0))))
+                    poses[hand].fingers={g_hands[hand].trigger,g_hands[hand].squeeze};
                 const float hq[4]={grip.orientation.x,grip.orientation.y,grip.orientation.z,grip.orientation.w};
                 const float hp[3]={grip.position.x,grip.position.y,grip.position.z};
                 float tracking[16];

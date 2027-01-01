@@ -168,8 +168,11 @@ struct VrSettingsRenderer {
                 swprintf_s(text,row==5?L"%s: %d%%":row<3?L"%s: %+d cm":L"%s: %+d\u00b0",labels[row],values[row]);
                 if(!button(left,L"    -") || !button(FitStep(row,true),L"    +") || !Text(135,left.y+5,text))return false;
             }
-            if(!SmallText(24,326,options.failed?tr(L"B\u0142\u0105d zapisu",L"Could not save settings"):
-                tr(L"K\u0105ty dotycz\u0105 broni. Wp\u0142yw drugiej r\u0119ki jest wsp\u00f3lny.",L"Angles affect firearms. Support influence applies to both hands.")))return false;
+            if(!button(FingerToggle,options.fingerCurl?tr(L"Palce: kontrolery",L"Fingers: Controllers"):
+                    tr(L"Palce: gra",L"Fingers: Game"),options.fingerCurl) ||
+               !SmallText(276,318,options.failed?tr(L"B\u0142\u0105d zapisu",L"Could not save settings"):
+                    tr(L"Wolna d\u0142o\u0144: spust zgina palec wskazuj\u0105cy.",L"Free hand: trigger curls the index finger.")) ||
+               !SmallText(276,337,tr(L"Chwyt zgina trzy pozosta\u0142e palce.",L"Grip curls the other three fingers.")))return false;
         } else if(options.page==5) {
             wchar_t message[120]{};
             swprintf_s(message,tr(L"%u/5  Patrz na punkt i kliknij go kontrolerem.",L"%u/5  Look at the dot and click it with your controller."),options.calibration.count+1);

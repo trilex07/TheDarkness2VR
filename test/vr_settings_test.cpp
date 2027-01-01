@@ -96,6 +96,7 @@ int main(){
         CHECK(click(45,80+int(i)*42)==Action::FitMinus && settings.Options().fitRow==i);
         CHECK(click(570,80+int(i)*42)==Action::FitPlus && settings.Options().fitRow==i);
     }
+    CHECK(click(160,335)==Action::FingerCurl);
     CHECK(click(395,30)==Action::FitReset);
     CHECK(click(530,30)==Action::None && settings.Options().page==4);
     CHECK(click(80,135)==Action::DotSize);

@@ -9,6 +9,7 @@
 #include "txvr_reload.h"
 #include "txvr_interaction.h"
 #include "txvr_reach.h"
+#include "txvr_fingers.h"
 
 namespace d2vr_settings {
 constexpr int Width=640,Height=360;
@@ -44,7 +45,7 @@ enum class Action {None,NisToggle,NisLess,NisMore,Supersample,Voice,Text,HeadRel
     TentacleControllerGuide,TentacleButtonThrow,
     TxrfgFrameGen,TxrfgCrossGpu,DlssToggle,DlssPreset,DlssJitter,TxrfgRestore,
     LeftHanded,SwapSticks,ScreenHeight,ScreenDistance,DotSize,DotBrightness,DotColor,StartCalibration,
-    CapturePoint,ResetCalibration,CancelCalibration,FitMinus,FitPlus,FitReset,HolsterMode,ReloadMode,ThrowStyle,ReachGrab};
+    CapturePoint,ResetCalibration,CancelCalibration,FitMinus,FitPlus,FitReset,HolsterMode,ReloadMode,ThrowStyle,ReachGrab,FingerCurl};
 // Flat menu and cinema screen, in centimetres: height against the eyes, distance from them.
 inline int NextScreenHeight(int cm) {
     constexpr int steps[]={0,-10,-20,-30,-40,20,10};
@@ -75,7 +76,7 @@ struct Preferences {
     txvr::Reticle dot{};
     txvr::hands::Profile fit{};
     txvr::interaction::ThrowMode throwStyle{};
-    bool reachGrab=false;
+    bool reachGrab=false,fingerCurl=false;
     txvr::reload::Mode physicalReload=txvr::reload::Mode::Off;
     txvr::holsters::Mode holsters=txvr::holsters::Mode::Off;
     unsigned fitRole=1,fitRow=0;
@@ -93,6 +94,7 @@ inline Rect HalfRect(const Rect& r,bool right){return {right?r.x+348:r.x,r.y,rig
 constexpr Rect ReachToggle{24,122,592,42};
 constexpr Rect ReloadEntry{137,276,122,48},ThrowEntry{365,276,107,48};
 constexpr Rect HolsterEntry{24,276,106,48},HolsterToggle{24,70,592,46};
+constexpr Rect FingerToggle{24,318,242,38};
 constexpr Rect FitEntry{266,276,92,48},FitRole{24,10,295,44},FitReset{328,10,142,44},FitBack{480,10,136,44};
 inline Rect FitStep(unsigned row,bool plus){return {plus?532:24,65+int(row)*42,84,38};}
 constexpr Rect AimRect{206,10,148,44};
@@ -247,6 +249,7 @@ public:
         if(preferences_.page==6) {
             if(FitBack.Contains(hit.x,hit.y)){preferences_.page=4;++preferences_.revision;return Action::None;}
             if(FitRole.Contains(hit.x,hit.y)){preferences_.fitRole^=1;++preferences_.revision;return Action::None;}
+            if(FingerToggle.Contains(hit.x,hit.y))return Action::FingerCurl;
             if(FitReset.Contains(hit.x,hit.y))return Action::FitReset;
             for(unsigned row=0;row<6;++row)for(bool plus:{false,true})
                 if(FitStep(row,plus).Contains(hit.x,hit.y)){

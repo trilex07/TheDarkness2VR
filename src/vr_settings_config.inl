@@ -36,6 +36,7 @@ static void LoadVrPreferences(const char* ini) {
     const unsigned legacyLaser=GetPrivateProfileIntA("VRSettings","WeaponLaser",0,ini)!=0;
     o.weaponLaser=GetPrivateProfileIntA("VRSettings","AimIndicator",legacyLaser,ini);
     if(o.weaponLaser>2)o.weaponLaser=0;
+    o.fingerCurl=GetPrivateProfileIntA("VRSettings","FingerCurl",0,ini)==1;
     o.reachGrab=GetPrivateProfileIntA("VRSettings","ReachGrab",0,ini)==1;
     const unsigned style=GetPrivateProfileIntA("VRSettings","ObjectThrow",0,ini);
     o.throwStyle=txvr::interaction::ThrowMode(style<3?style:0);
@@ -111,6 +112,9 @@ static void ApplyVrSettingsAction(d2vr_settings::Action action) {
     if(action==Action::None)return;
     auto& o=g_vrSettings.Options();const auto previous=o;bool ok=true;
     switch(action) {
+    case Action::FingerCurl:
+        o.fingerCurl=!o.fingerCurl;
+        ok=VrWrite("FingerCurl",o.fingerCurl);break;
     case Action::ReachGrab:
         o.reachGrab=!o.reachGrab;
         ok=VrWrite("ReachGrab",o.reachGrab);break;
