@@ -218,6 +218,30 @@ static void AmmoTests(const char* ppm) {
 
 int main(int argc,char** argv) {
     {
+        using namespace txvr::holsters;
+        Loadout l{};l.valid=true;l.owned[0]=l.owned[1]=l.owned[2]=true;
+        for(int i=0;i<4;i++){
+            const auto s=Slot(i);
+            HolsterInput input;Equip equip;EquipMemory memory;
+            auto p=center(s,Mode::Standing);
+            input.update(Mode::Standing,{},0,l,equip,{},{0,0,1});
+            for(unsigned ms=50;ms<=250;ms+=50) {
+                auto event=input.update(Mode::Standing,p,ms,l,equip,p,{0,0,1});
+                CHECK(event.ready==(ms==250?s:Slot::None) && !equip.Active());
+            }
+            p.z+=.21f;
+            CHECK(input.update(Mode::Standing,p,350,l,equip,p,{0,0,1}).draw==s);
+            CHECK(equip.Active() && input.owns);
+            CHECK(equip.target.kind==(i<2?Kind::Single:i==2?Kind::TwoHanded:Kind::Dual));
+            CHECK(i>=2 || equip.target.slot==i+1);
+            equip.Step(l,memory,350);
+            input.cancel(equip);CHECK(!equip.Active() && !equip.Bits(351));
+            equip.Start({Kind::Single,1});input.cancel(equip);CHECK(equip.Active());
+        }
+        CHECK(HolsterInput::mask(l)==15);l.owned[2]=false;CHECK(HolsterInput::mask(l)==5);
+        l.valid=false;CHECK(!HolsterInput::mask(l));
+    }
+    {
         HandPick p;
         p.Update(0,1,4,.2f);
         CHECK(!p.Stick(.1f,.1f,4) && p.hover==2);

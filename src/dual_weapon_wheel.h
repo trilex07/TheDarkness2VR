@@ -1,5 +1,6 @@
 #pragma once
 #include "txvr_wheel.h"
+#include "txvr_holsters.h"
 // Physical weapon wheel (hold R3), right stick flicks (up jump / down crouch).
 // Pure logic: no Windows, D3D, OpenXR or engine access, host-testable.
 //
@@ -202,6 +203,52 @@ struct Equip {
         return Result::Pending;
     }
     uint16_t Bits(uint64_t now) const { return active && now<pulseUntil ? bits : 0; }
+};
+
+// Keep the two inventory slots stable even when the game swaps pistol hands.
+struct HolsterInput {
+    txvr::holsters::Draw draw;
+    txvr::holsters::Motion motion;
+    bool owns=false;
+    using Slot=txvr::holsters::Slot;
+    static Item target(Slot slot) {
+        switch(slot) {
+        case Slot::PrimaryHip:return {Kind::Single,kSlotOneA};
+        case Slot::OtherHip:return {Kind::Single,kSlotOneB};
+        case Slot::PrimaryShoulder:return {Kind::TwoHanded,kSlotTwoHanded};
+        default:return {Kind::Dual,-1};
+        }
+    }
+    static unsigned mask(const Loadout& l) {
+        if(!l.valid)return 0;
+        return (l.owned[1]?1u:0u)|(l.owned[2]?2u:0u)|(l.owned[0]?4u:0u)|
+            (l.owned[1] && l.owned[2]?8u:0u);
+    }
+    void cancel(Equip& equip) {
+        draw.reset();motion={};
+        if(owns) equip={};
+        owns=false;
+    }
+    txvr::holsters::Event update(txvr::holsters::Mode mode,txvr::holsters::Point hand,
+                               uint64_t now,const Loadout& l,Equip& equip,
+                               txvr::holsters::Point tracked,txvr::holsters::Point forward) {
+        if(!equip.Active())owns=false;
+        if(mode==txvr::holsters::Mode::Off || !l.valid){cancel(equip);return {};}
+        const unsigned available=mask(l);
+        if(equip.Active()){
+            draw.reset();
+            if(owns && equip.target.kind==Kind::Dual && !(available&8u))cancel(equip);
+            return {};
+        }
+        auto event=draw.step(mode,hand,now,available);
+        if(event.ready!=Slot::None)motion.anchor(tracked,forward);
+        if(event.draw!=Slot::None) {
+            if(!motion.confirm(tracked))return {};
+            const auto item=target(event.draw);
+            if(!Matches(item,l)){equip.Start(item);owns=true;}
+        }
+        return event;
+    }
 };
 
 // Pad button names for [Input] CrouchButton / JumpButton / AButton. 0 = OFF.

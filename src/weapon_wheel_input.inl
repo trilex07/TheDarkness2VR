@@ -362,6 +362,7 @@ struct WheelHand {
 static d2vr_wheel::HoldGate g_wheelGate;
 static d2vr_wheel::StickFlick g_stickFlick;
 static d2vr_wheel::Equip g_wheelEquip;
+static d2vr_wheel::HolsterInput g_holsters;
 static WheelHand g_wheelHand[2]; // role order: 0 off hand, 1 weapon hand; only one is shown
 static WeaponLoadoutSample g_wheelOpenLoadout;
 static bool g_wheelAllowed=false;   // wheels may open / stay open
@@ -470,6 +471,7 @@ static bool WeaponWheelR3(const XINPUT_GAMEPAD& gp,bool r3,bool l3,bool focused)
     bool forward=false;
     const auto event=g_wheelGate.Update(r3,l3,g_wheelAllowed,GetTickCount64(),forward);
     if(event==d2vr_wheel::HoldGate::Event::Open) {
+        g_holsters.cancel(g_wheelEquip);
         g_wheelOpenLoadout=loadout;
         OpenWheels();
     } else if(event==d2vr_wheel::HoldGate::Event::Commit) CloseWheels(true);
@@ -512,6 +514,31 @@ static uint16_t PhysicalAButton() {
 
 static void ResetWeaponWheelInput();
 // After the recenter chord, before trigger/gesture rewriting.
+static void PollHolsters(const XINPUT_GAMEPAD& gp,const d2vr_wheel::Loadout& loadout,ULONGLONG now) {
+    using namespace txvr::holsters;
+    const auto mode=g_vrSettings.Options().holsters;
+    const auto& hand=g_hands[1];
+    NativeGameplaySample owner;
+    constexpr auto tracking=XR_VIEW_STATE_POSITION_TRACKED_BIT|XR_VIEW_STATE_ORIENTATION_TRACKED_BIT;
+    if(mode==Mode::Off || !g_inputContext || g_wheelGate.down || g_wheelGate.open ||
+       !loadout.valid || !g_haveViews || (g_trackedFrame.flags&tracking)!=tracking ||
+       !hand.gripValid || !(hand.squeeze<.25f) || !(g_hands[0].squeeze<.25f) ||
+       gp.wButtons || gp.bRightTrigger>=30 || gp.bLeftTrigger>=30 ||
+       MenuConfirmActive() || !CopyNativeGameplay(owner) ||
+       owner.grab!=d2vr_input::GrabFeedback::Empty || owner.alternateHeldTarget ||
+       now<g_gestures.reloadUntilByHand[1] || now<g_gestures.doubleShakeUntilByHand[1]) {
+        g_holsters.cancel(g_wheelEquip);g_holsterCueUntil=0;return;
+    }
+    const auto head=HeadCenterPose(g_eyePose[0],g_eyePose[1]);
+    const float yaw=ComputeHorizontalYaw(head.orientation);
+    const auto& p=hand.grip.position;
+    const auto body=RotVec({0,-std::sin(yaw*.5f),0,std::cos(yaw*.5f)},
+        p.x-head.position.x,p.y-head.position.y,p.z-head.position.z);
+    const auto event=g_holsters.update(mode,{body.x*g_handed.Current().Side(1),body.y,-body.z},
+        now,loadout,g_wheelEquip,{p.x,p.y,p.z},{-std::sin(yaw),0,-std::cos(yaw)});
+    if(event.ready!=Slot::None)g_holsterCueUntil=now+55;
+    if(event.draw!=Slot::None)Log("[Holster] draw slot=%d request=%d",int(event.draw),int(g_holsters.owns));
+}
 static void ApplyWeaponWheel(XINPUT_GAMEPAD& gp) {
     // Native action movies own their original controls. Cancel queued equip
     // pulses as well as an open wheel before forwarding any choices.
@@ -556,6 +583,7 @@ static void ApplyWeaponWheel(XINPUT_GAMEPAD& gp) {
         WeaponLoadoutSample loadout;
         const bool fresh=CopyWeaponLoadout(loadout);
         if(!fresh) loadout.loadout.valid=false;
+        PollHolsters(gp,loadout.loadout,now);
         const int target=int(g_wheelEquip.target.kind)*10+g_wheelEquip.target.slot, presses=g_wheelEquip.presses;
         const auto result=g_wheelEquip.Step(loadout.loadout,g_equipMemory,now);
         if(g_wheelEquip.presses!=presses)
@@ -654,5 +682,6 @@ static void ApplyMenuTriggerConfirm(XINPUT_GAMEPAD& gp) {
 
 static void ResetWeaponWheelInput() {
     if(g_wheelGate.open) CloseWheels(false);
+    g_holsters.cancel(g_wheelEquip);g_holsterCueUntil=0;
     g_wheelGate.Reset(); g_stickFlick.Reset(); g_wheelAllowed=g_inputContext=false;
 }

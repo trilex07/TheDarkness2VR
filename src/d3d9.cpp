@@ -4460,6 +4460,7 @@ struct GestureState {
     bool grabbed=false;
 };
 static GestureState g_gestures;
+static ULONGLONG g_holsterCueUntil=0;
 static d2vr_input::HeartPull g_heartPull;
 static d2vr_input::Tentacles g_tentacles;
 static void CancelGripHaptic(int hand) {
@@ -5052,9 +5053,11 @@ static void PublishAdaptiveTriggers(const XINPUT_GAMEPAD* gp, bool focused) {
             haptic = combineGripHaptic(haptic, GripHaptic{0.65f,80.f,100000000ull});
         if (active && vibratingShot && (nativeShots || !handReloading))
             haptic = combineGripHaptic(haptic, nativeShots ? shot : weaponHaptic(kinds[hand],true,held));
+        const bool holsterCue=hand==1 && now<g_holsterCueUntil;
+        if(holsterCue)haptic=combineGripHaptic(haptic,GripHaptic{.32f,110.f,55000000ull});
         // Each confirmed shot, damage pulse or tentacle cue can renew its own haptic.
         const std::uint64_t identity=(std::uint64_t(std::uint32_t(nativeShots?serial:fireSince[hand]))<<8)
-            | static_cast<unsigned char>(cues[hand]) | ((damage ? damageUntil : 0)<<40);
+            | (holsterCue?0x8000000000000000ull:0ull) | static_cast<unsigned char>(cues[hand]) | ((damage ? damageUntil : 0)<<40);
         const bool continuous=(shakeRumble>0.05f) || (!nativeShots && pulled &&
             (kinds[hand]==Firearm::Automatic || kinds[hand]==Firearm::Smg || kinds[hand]==Firearm::Rifle));
         ApplyGripHaptic(int(controller), active ? haptic : GripHaptic{},identity,continuous);

@@ -80,6 +80,9 @@ int main(){
         AimAt(settings,x,y,1);return settings.InputSettings(aim);
     };
     CHECK(click(260,30)==Action::None && settings.Options().page==4);
+    CHECK(click(80,300)==Action::None && settings.Options().page==7);
+    CHECK(click(500,95)==Action::HolsterMode);
+    CHECK(click(530,30)==Action::None && settings.Options().page==4);
     CHECK(click(390,300)==Action::None && settings.Options().page==6);
     CHECK(click(120,25)==Action::None && settings.Options().fitRole==0);
     for(unsigned i=0;i<6;++i) {

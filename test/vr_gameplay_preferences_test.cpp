@@ -45,6 +45,11 @@ int main(){
     {
         auto& o=g_vrSettings.Options();
         using F=Preferences::Feedback;
+        CHECK(o.holsters==txvr::holsters::Mode::Off);
+        for(unsigned mode:{1u,2u,0u}) {
+            ApplyVrSettingsAction(Action::HolsterMode);
+            o={};LoadVrPreferences(g_activeIni);CHECK(unsigned(o.holsters)==mode);
+        }
         o.fitRole=1;o.fitRow=3;ApplyVrSettingsAction(Action::FitPlus);
         o.fitRole=0;o.fitRow=2;ApplyVrSettingsAction(Action::FitMinus);
         o.fitRow=5;ApplyVrSettingsAction(Action::FitMinus);

@@ -105,6 +105,19 @@ struct VrSettingsRenderer {
         };
         if(entry) {
             if(!Text(210,24,L"VR settings"))return false;
+        } else if(options.page==7) {
+            using Mode=txvr::holsters::Mode;
+            const auto layout=options.holsters;
+            if(!Text(24,18,tr(L"Kabury",L"Holsters")) || !button(FitBack,tr(L"Powr\u00f3t",L"Back")) ||
+               !button(HolsterToggle,layout==Mode::Standing?tr(L"Tryb: na stoj\u0105co",L"Mode: Standing"):
+                   layout==Mode::Seated?tr(L"Tryb: na siedz\u0105co",L"Mode: Seated"):tr(L"Tryb: wy\u0142\u0105czone",L"Mode: Off"),layout!=Mode::Off) ||
+               !Text(24,128,tr(L"Si\u0119gnij g\u0142\u00f3wn\u0105 r\u0119k\u0105 bez wciskania przycisk\u00f3w.",L"Reach with your primary hand. No buttons needed.")) ||
+               !Text(24,161,tr(L"Odczekaj 0,2 s i wysu\u0144 r\u0119k\u0119 w prz\u00f3d o 18 cm.",L"Pause for 0.2 s, then pull forward 18 cm.")) ||
+               !SmallText(24,211,tr(L"Biodro po stronie broni: pistolet 1. Drugie biodro: pistolet 2.",L"Primary hip: pistol 1. Opposite hip: pistol 2.")) ||
+               !SmallText(24,239,tr(L"Bark po stronie broni: d\u0142uga bro\u0144. Drugi bark: dwa pistolety.",L"Primary shoulder: long gun. Opposite shoulder: dual pistols.")) ||
+               !SmallText(24,268,tr(L"Na siedz\u0105co kabury przy biodrach s\u0105 wy\u017cej i bli\u017cej przodu.",L"Seated mode moves both hip slots higher and forward.")) ||
+               !SmallText(24,316,options.failed?tr(L"B\u0142\u0105d zapisu",L"Could not save settings"):
+                   tr(L"Dzia\u0142a z aktywnym ko\u0142em broni.",L"Requires the weapon wheel to be enabled.")))return false;
         } else if(options.page==6) {
             if(!button(FitRole,options.fitRole?tr(L"R\u0119ka: g\u0142\u00f3wna  /  zmie\u0144",L"Hand: primary  /  switch"):
                     tr(L"R\u0119ka: druga  /  zmie\u0144",L"Hand: secondary  /  switch"),true) ||
@@ -200,7 +213,8 @@ struct VrSettingsRenderer {
                     options.feedback==F::Saved?tr(L"Zapisano korekt\u0119",L"Gaze trim saved"):
                     options.feedback==F::Reset?tr(L"Wyzerowano korekt\u0119",L"Gaze trim reset"):
                     tr(L"Wybierz punkt w Sterowaniu.",L"Select Dot in Controls to see it in game.");
-                if(!SmallText(24,328,msg) || !button(FitEntry,tr(L"D\u0142onie",L"Hands")))return false;
+                if(!button(HolsterEntry,tr(L"Kabury",L"Holsters")) ||
+                   !SmallText(24,341,msg) || !button(FitEntry,tr(L"D\u0142onie",L"Hands")))return false;
             } else {
                 const auto tc=d2vr_txfg::LoadLive();
                 const Rect r0=OptSettingRect(0),r1=OptSettingRect(1),r2=OptSettingRect(2);
@@ -234,7 +248,7 @@ struct VrSettingsRenderer {
                 options.pending?tr(L"Zapisano. Uruchom gr\u0119 ponownie.",L"Saved. Restart the game."):L"INSERT: VR settings";
             const auto pageStatus=options.page==4 && !options.failed && !options.pending?
                 (*txeye::status()?txeye::wide():tr(L"Brak danych wzroku",L"No fresh gaze data")):status;
-            if(!(options.page==2?SmallText(28,339,!options.failed&&!options.pending&&*txeye::status()?txeye::wide():status):options.page==4?SmallText(24,284,pageStatus):Text(24,280,status)) ||
+            if(!(options.page==2?SmallText(28,339,!options.failed&&!options.pending&&*txeye::status()?txeye::wide():status):options.page==4?SmallText(24,324,pageStatus):Text(24,280,status)) ||
                !button(CloseRect,tr(L"Zamknij",L"Close")))return false;
         }
         if(pointer.visible && !Fill({std::max(0,px-3),std::max(0,py-3),
