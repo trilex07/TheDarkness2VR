@@ -174,6 +174,35 @@ static void TapThrowCases() {
     CHECK(g_nativeThrowToken.until && g_nativeThrowToken.buttonThrow);
     __declspec(align(16)) float v[4]={3,4,0,.75f};
     CHECK(ResolveProtectedThrowVelocity(fire,v));CHECK(std::fabs(v[0])<1e-5f && std::fabs(v[2]-5)<1e-5f);
+    // No eye tracking: point the hand forward and turn the head 90 degrees.
+    // Compare the shipping fallback with the controller-only override.
+    for(bool head : {false,true}) {
+        Reset();g_tentacleTapThrow=g_gazeThrow=g_throwTargetAssist=true;
+        g_throwHeadAim=head;
+        g_eyePose[0].orientation={0,-.70710678f,0,.70710678f};
+        CHECK(tap(120));
+        __declspec(align(16)) float release[4]={3,4,0,.75f};
+        CHECK(ResolveProtectedThrowVelocity(fire,release));
+        CHECK(std::fabs(release[0]-(head?5.f:0.f))<1e-4f);
+        CHECK(std::fabs(release[2]-(head?0.f:5.f))<1e-4f);
+        CHECK(std::fabs(release[1])<1e-5f && release[3]==.75f);
+    }
+    g_eyePose[0].orientation={0,0,0,1};
+    g_throwHeadAim=g_throwTargetAssist=false;
+    // A second short press on an empty grab inside the acquisition grace
+    // produces neither a new grab nor a throw, with or without tap throwing.
+    for(bool enabled : {false,true}) {
+        Reset();g_tentacleTapThrow=enabled;g_hands[0].aimValid=true;
+        gameplay.grab=d2vr_input::GrabFeedback::Empty;
+        Step(0,0,0,0);
+        CHECK(Step(20,1,0,0).wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER);
+        for(unsigned t=40;t<=740;t+=20) {
+            const auto gp=Step(t,t>=220 && t<340?1.f:0.f,0,0);
+            if(t>=160)CHECK(!(gp.wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER));
+            CHECK(!g_nativeThrowToken.until);
+        }
+        CHECK(Step(760,1,0,0).wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER);
+    }
     Reset();g_tentacleTapThrow=true;CHECK(!tap(500) && !g_nativeThrowToken.until); // a long hold keeps the object
     for(int blocked=0;blocked<4;++blocked) {
         Reset();g_tentacleTapThrow=true;g_gazeThrow=testGaze=true;
