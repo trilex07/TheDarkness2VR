@@ -43,6 +43,14 @@ static void ProfileCases(){
     CHECK(WritePrivateProfileStringA("VRSettings","HandFitV1","1,0,0,0,0,0,0,0,0,0,75",g_activeIni));
     auto reload=[&](){o={};LoadVrPreferences(g_activeIni);};
     reload();
+    for(unsigned percent:{50u,125u,200u,100u}){
+        o.requestedScale=percent;ApplyVrSettingsAction(Action::Supersample);
+        CHECK(!o.failed && o.pending && o.supersample==percent);
+        g_renderW=g_renderH=2000;reload();
+        CHECK(g_renderW==int(percent*20) && g_renderH==g_renderW);
+    }
+    g_vrBaseWidth=3000;o.requestedScale=200;ApplyVrSettingsAction(Action::Supersample);
+    CHECK(o.failed && o.supersample==100);reload();CHECK(o.supersample==100);
     const Values original=o;
     CHECK(o.profiles.active==Id::Custom && o.wrist==txvr::wrist::Side::Right);
     auto apply=[&](Action a){ApplyVrSettingsAction(a);CHECK(!o.failed);};
@@ -144,6 +152,13 @@ int main(){
         tracked=false;ApplyVrSettingsAction(Action::CapturePoint);CHECK(o.calibration.count==0 && o.feedback==F::Retry);
         tracked=true;model=txeye::Device::Frame;ApplyVrSettingsAction(Action::CapturePoint);
         CHECK(o.page==4 && o.feedback==F::Restart);
+        wchar_t old[1024]{},folder[MAX_PATH]{},root[MAX_PATH]{},path[MAX_PATH]{};size_t n=0;
+        CHECK(!_wgetenv_s(&n,old,1024,L"LOCALAPPDATA"));
+        CHECK(GetTempPathW(MAX_PATH,folder) && GetTempFileNameW(folder,L"txg",0,root));
+        CHECK(DeleteFileW(root) && CreateDirectoryW(root,nullptr));
+        CHECK(!_wputenv_s(L"LOCALAPPDATA",root));
+        swprintf_s(folder,L"%ls\\TrilexVRCore",root);
+        swprintf_s(path,L"%ls\\Gaze.QuestPro.txt",folder);
         model=txeye::Device::Quest;ApplyVrSettingsAction(Action::StartCalibration);
         for(unsigned i=0;i<5;++i){
             CHECK(o.calibration.count==i);
@@ -155,6 +170,20 @@ int main(){
         d2vr_trim::load(g_activeIni);
         CHECK(std::fabs(d2vr_trim::current(model).sx-.0174524f)<1e-5f);
         CHECK(d2vr_trim::current(txeye::Device::Frame).sx==0);
+        CHECK(txeye::Correction::load(model).enabled);
+        using Share=Preferences::Share;
+        CHECK(DeleteFileW(path));
+        tracked=false;ApplyVrSettingsAction(Action::ShareGaze);CHECK(o.share==Share::Missing);
+        tracked=true;model=txeye::Device::Unknown;ApplyVrSettingsAction(Action::ShareGaze);
+        CHECK(o.share==Share::Unknown && GetFileAttributesW(path)==INVALID_FILE_ATTRIBUTES);
+        model=txeye::Device::Quest;ApplyVrSettingsAction(Action::ShareGaze);
+        CHECK(!o.failed && o.share==Share::Saved);
+        CHECK(txeye::Correction::load(model).enabled && !txeye::Correction::load(txeye::Device::Frame).enabled);
+        ApplyVrSettingsAction(Action::ClearSharedGaze);
+        CHECK(o.share==Share::Reset && !txeye::Correction::load(model).enabled);
+        CHECK(d2vr_trim::current(model).sx>0);
+        CHECK(!_wputenv_s(L"LOCALAPPDATA",old));
+        CHECK(DeleteFileW(path) && RemoveDirectoryW(folder) && RemoveDirectoryW(root));
         ApplyVrSettingsAction(Action::StartCalibration);ApplyVrSettingsAction(Action::CancelCalibration);
         CHECK(o.page==4 && d2vr_trim::current(model).sx>0);
         ApplyVrSettingsAction(Action::ResetCalibration);

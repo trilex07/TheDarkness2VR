@@ -1,4 +1,5 @@
 #include <atomic>
+#include "gaze_share.h"
 static std::atomic<unsigned> g_vrCinemaMode{0};
 static std::atomic<bool> g_wristEnabled{false};
 // Settings persist to the same absolute INI selected by LoadConfig. Resource
@@ -18,7 +19,7 @@ static void LoadVrPreferences(const char* ini) {
     o.nisPercent=std::clamp(GetPrivateProfileIntA("VRSettings","NISPercent",
         unsigned((g_foveatedSharpen?g_foveaSharpness:g_nisSharpness)*100+.5f),ini),0u,100u);
     o.supersample=GetPrivateProfileIntA("VRSettings","Supersampling",100,ini);
-    if(o.supersample!=100 && o.supersample!=125 && o.supersample!=150)o.supersample=100;
+    if(o.supersample<50 || o.supersample>200 || o.supersample%5)o.supersample=100;
     o.headRelativeMovement=GetPrivateProfileIntA("VRSettings","HeadRelativeMovement",0,ini)!=0;
     o.tentacleControllerGuide=GetPrivateProfileIntA("Input","TentacleControllerGuide",0,ini)!=0;
     o.tentacleButtonThrow=GetPrivateProfileIntA("Input","TentacleButtonThrow",0,ini)!=0;
@@ -79,9 +80,9 @@ static void LoadVrPreferences(const char* ini) {
 #ifdef D2VR_MATCHED_CAPTURE
     const unsigned width=unsigned(g_vrBaseWidth)*o.supersample/100;
     const unsigned height=unsigned(g_vrBaseHeight)*o.supersample/100;
-    if(o.supersample>100 && d2vr_settings::SupersampleFits(g_vrBaseWidth,g_vrBaseHeight,o.supersample)) {
+    if(o.supersample!=100 && d2vr_settings::SupersampleFits(g_vrBaseWidth,g_vrBaseHeight,o.supersample)) {
         g_renderW=int(width);g_renderH=int(height);g_sourceQualityMode=d2vr_source_quality::Mode::Supersample;
-    } else if(o.supersample>100){o.supersample=100;o.failed=true;}
+    } else if(o.supersample!=100){o.supersample=100;o.failed=true;}
 #else
     o.supersample=100;
 #endif
@@ -186,6 +187,16 @@ static void ApplyVrSettingsAction(d2vr_settings::Action action) {
     case Action::DotSize:o.dot.size=(o.dot.size+1)%4;ok=VrWrite("DotSize",o.dot.size);break;
     case Action::DotBrightness:o.dot.brightness=(o.dot.brightness+1)%3;ok=VrWrite("DotBrightness",o.dot.brightness);break;
     case Action::DotColor:o.dot.color=(o.dot.color+1)%4;ok=VrWrite("DotColor",o.dot.color);break;
+    case Action::ShareGaze:case Action::ClearSharedGaze:{
+        using Share=Preferences::Share;
+        txeye::Device device{};txvr::Calibration::Ray measured{};XrPosef head{};
+        if(!ReadCalibrationGaze(device,measured,head)){o.share=Share::Missing;break;}
+        if(!txeye::modelKey(device)){o.share=Share::Unknown;break;}
+        const bool reset=action==Action::ClearSharedGaze;
+        ok=d2vr_trim::share(g_activeIni,device,reset);
+        o.share=reset?Share::Reset:Share::Saved;
+        break;
+    }
     case Action::CancelCalibration:o.page=4;o.calibration={};o.feedback=Preferences::Feedback::None;break;
     case Action::StartCalibration:
     case Action::ResetCalibration:
@@ -213,6 +224,11 @@ static void ApplyVrSettingsAction(d2vr_settings::Action action) {
         else {
             if(result==Result::Ready) {
                 ok=d2vr_trim::save(g_activeIni,d,cal.right,cal.up);
+                if(ok && txeye::modelKey(d)){
+                    const bool shared=d2vr_trim::share(g_activeIni,d,false);
+                    o.share=shared?Preferences::Share::Saved:Preferences::Share::None;
+                    if(!shared)Log("[VRSettings] Local gaze saved, shared profile unavailable");
+                }
                 o.feedback=F::Saved;
             } else o.feedback=F::Restart;
             o.page=4;cal={};
@@ -224,8 +240,9 @@ static void ApplyVrSettingsAction(d2vr_settings::Action action) {
     case Action::NisMore:o.nisPercent=std::min(100u,o.nisPercent+10);ok=VrWrite("NISPercent",o.nisPercent);break;
     case Action::Supersample: {
 #ifdef D2VR_MATCHED_CAPTURE
-        const unsigned next=NextSupersample(g_vrBaseWidth,g_vrBaseHeight,o.supersample);
-        o.supersample=next;ok=VrWrite("Supersampling",o.supersample);o.pending=true;
+        const unsigned next=o.requestedScale;
+        ok=(next==100 || SupersampleFits(g_vrBaseWidth,g_vrBaseHeight,next)) && VrWrite("Supersampling",next);
+        if(ok){o.supersample=next;o.pending=true;}
 #else
         ok=false;
 #endif

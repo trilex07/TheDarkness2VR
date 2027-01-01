@@ -119,6 +119,9 @@ int main(){
     CHECK(click(80,166)==Action::DotBrightness);
     CHECK(click(80,204)==Action::DotColor);
     CHECK(click(80,245)==Action::StartCalibration);
+    CHECK(click(295,245)==Action::None && settings.Options().page==12);
+    CHECK(click(80,225)==Action::ShareGaze && click(485,225)==Action::ClearSharedGaze);
+    CHECK(click(530,30)==Action::None && settings.Options().page==4);
     CHECK(click(480,245)==Action::ResetCalibration);
     settings.Options().page=5;
     CHECK(click(260,30)==Action::None && settings.Options().page==5);
@@ -234,11 +237,9 @@ int main(){
     }
     {float x=1,y=0;auto invalidHead=head;invalidHead.orientation.w=0;
      CHECK(!d2vr_gameplay::HeadMovement(head,invalidHead,x,y));CHECK(x==1&&y==0);}
-    CHECK(NextSupersample(2676,2728,100)==125);
-    CHECK(NextSupersample(2676,2728,125)==100);
-    CHECK(NextSupersample(2000,2000,125)==150);
-    CHECK(NextSupersample(2000,2000,150)==100);
-    CHECK(NextSupersample(4096,4096,100)==100);
+    CHECK(SupersampleFits(2000,2000,200));
+    CHECK(!SupersampleFits(2676,2728,200));
+    CHECK(!SupersampleFits(1000,800,50));
     CHECK(!SupersampleFits(0,2728,125));
     CHECK(!SupersampleFits(UINT32_MAX,UINT32_MAX,150));
     std::printf("PASS VR settings input and laser %u checks\n",checks);

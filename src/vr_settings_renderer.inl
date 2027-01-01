@@ -108,6 +108,24 @@ struct VrSettingsRenderer {
         };
         if(entry) {
             if(!Text(210,24,L"VR settings"))return false;
+        } else if(options.page==12) {
+            using Share=Preferences::Share;
+            const auto state=options.share;
+            const auto message=options.failed?tr(L"Sprawd\u017a kalibracj\u0119 i zapis pliku.",L"Check your calibration and file permissions."):
+                state==Share::Missing?tr(L"Brak aktualnych danych wzroku.",L"No fresh gaze data."):
+                state==Share::Unknown?tr(L"Nie rozpoznano modelu gogli.",L"Headset model not recognized."):
+                state==Share::Saved?tr(L"Skopiowano. Uruchom ponownie pozosta\u0142e gry.",L"Copied. Restart the other games."):
+                state==Share::Reset?tr(L"Wyzerowano wsp\u00f3ln\u0105 korekt\u0119.",L"Shared correction cleared."):
+                tr(L"Kopiuj przywraca profil z zapisanej kalibracji tej gry.",L"Copy restores the profile from this game's saved calibration.");
+            if(!Text(24,18,tr(L"Korekta dla innych mod\u00f3w",L"Gaze correction for other mods")) ||
+               !button(FitBack,tr(L"Powr\u00f3t",L"Back")) ||
+               !SmallText(24,81,tr(L"Kalibracja automatycznie zapisuje profil dla tego modelu gogli.",L"Calibration automatically saves a profile for this headset model.")) ||
+               !SmallText(24,103,tr(L"Inne gry zapytaj\u0105 na pulpicie, czy go u\u017cy\u0107.",L"Other games will ask on the desktop before using it.")) ||
+               !SmallText(24,144,*txeye::status()?txeye::wide():tr(L"Brak danych wzroku",L"No fresh gaze data")) ||
+               !button(ShareSave,tr(L"Kopiuj korekt\u0119",L"Copy correction")) ||
+               !button(ShareClear,tr(L"Zeruj w innych modach",L"Clear in other mods")) ||
+               !SmallText(24,277,message) ||
+               !SmallText(24,318,tr(L"Zapisywane s\u0105 tylko dwa k\u0105ty. Dane pozostaj\u0105 na komputerze.",L"Only two angles are saved. They stay on this PC.")))return false;
         } else if(options.page==11) {
             using namespace txvr;
             const auto active=options.profiles.active;
@@ -234,8 +252,11 @@ struct VrSettingsRenderer {
                 if(!button(OptSettingRect(0),options.nis?tr(L"NIS: W\u0141.",L"NIS: ON"):tr(L"NIS: WY\u0141.",L"NIS: OFF")))return false;
                 swprintf_s(label,tr(L"-   Ostro\u015b\u0107 NIS: %u%%                         +",L"-   NIS sharpness: %u%%                         +"),options.nisPercent);
                 if(!button(OptSettingRect(1),label))return false;
-                swprintf_s(label,tr(L"Supersampling: %u%%   (kliknij, aby zmieni\u0107)",L"Supersampling: %u%%   (click to change)"),options.supersample);
-                if(!button(OptSettingRect(2),label))return false;
+                swprintf_s(label,tr(L"Rozdzielczo\u015b\u0107: %u%%",L"Resolution: %u%%"),options.supersample);
+                const int knob=252+int(options.supersample-50)*348/150;
+                if(!button(OptSettingRect(2),label) || !Fill({252,207,348,4},RGB(112,132,147)) ||
+                   !Fill({252,207,knob-252+1,4},RGB(43,202,234)) ||
+                   !Fill({knob-4,197,8,24},RGB(244,251,255)))return false;
                 if(options.screenHeight)swprintf_s(label,tr(L"Wysoko\u015b\u0107 ekranu: %+d cm",L"Screen height: %+d cm"),options.screenHeight);
                 else swprintf_s(label,tr(L"Wysoko\u015b\u0107 ekranu: oczy",L"Screen height: eye level"));
                 if(!button(ScreenRect(false),label))return false;
@@ -244,12 +265,13 @@ struct VrSettingsRenderer {
             } else if(options.page==1) {
                 if(!button(SettingRect(0),options.polishVoice?tr(L"[x] Polski dubbing",L"[x] Polish voice"):tr(L"[ ] Polski dubbing",L"[ ] Polish voice")) ||
                    !button(SettingRect(1),options.polishText?tr(L"[x] Polski tekst gry i menu VR",L"[x] Polish game text and VR menu"):tr(L"[ ] Polski tekst gry i menu VR",L"[ ] Polish game text and VR menu")) ||
-                   !Text(28,222,tr(L"J\u0119zyk i supersampling: po restarcie gry.",L"Game language / supersampling: restart game.")))return false;
+                   !Text(28,222,tr(L"J\u0119zyk i rozdzielczo\u015b\u0107: po restarcie gry.",L"Game language / resolution: restart game.")))return false;
             } else if(options.page==2) {
                 // Names follow the saved choice: which controller now has the
                 // off-hand grip, the weapon grip and each stick.
                 const bool lh=options.leftHanded,ss=options.swapSticks;
-                const wchar_t *offGrip=lh?L"R1":L"L1",*gunGrip=lh?L"L1":L"R1",*moveClick=ss?L"R3":L"L3";
+                const auto keys=[&](bool right){return txvr::display::buttons(options.pads[right],right,options.polishText);};
+                const wchar_t *offGrip=keys(lh).grip,*gunGrip=keys(!lh).grip,*moveClick=keys(ss).stick;
                 const auto text=[&](const wchar_t* format,const wchar_t* a,const wchar_t* b) {
                     swprintf_s(label,format,a,b);return label;
                 };
@@ -272,7 +294,10 @@ struct VrSettingsRenderer {
                        tr(L"%s: chwyt, kr\u00f3tko jeszcze raz: rzut. %s + machni\u0119cie: ci\u0119cie.",L"%s: grab, tap again: throw. %s + swing: slash."):
                        tr(L"%s: chwyt i rzut (tam gdzie patrzysz). %s + machni\u0119cie: ci\u0119cie.",L"%s: grab and throw (where you look). %s + swing: slash."),offGrip,gunGrip)) ||
                    !SmallText(28,291,text(tr(L"%s + %s ga\u0142ka w kierunek: krzy\u017cak (wyb\u00f3r egzekucji).",L"%s + %s stick direction: D-pad (execution choice)."),offGrip,ss?tr(L"lewa",L"left"):tr(L"prawa",L"right"))) ||
-                   !SmallText(28,307,text(tr(L"%s + \u25cb/\u2715/\u25a1/\u25b3: ustaw w ini [Input] ComboR1*.%s",L"%s + face buttons: set in ini [Input] ComboR1*.%s"),gunGrip,L"")) ||
+                   !SmallText(28,307,text(options.pads[!lh]==txvr::display::Pad::Touch?
+                       tr(L"%s + A/B/X/Y: ustaw w ini [Input] ComboR1*.%s",L"%s + A/B/X/Y: set in ini [Input] ComboR1*.%s"):
+                       options.pads[!lh]==txvr::display::Pad::Unknown?
+                       tr(L"%s + przyciski: ustaw w ini [Input] ComboR1*.%s",L"%s + face buttons: set in ini [Input] ComboR1*.%s"):tr(L"%s + \u25cb/\u2715/\u25a1/\u25b3: ustaw w ini [Input] ComboR1*.%s",L"%s + face buttons: set in ini [Input] ComboR1*.%s"),gunGrip,L"")) ||
                    !SmallText(28,323,options.tentacleTapThrow?
                     tr(L"Chwyt i kr\u00f3tki rzut: wzrok lub kontroler. Celownik: kontroler.",L"Grab and tap throw: gaze or hand. Guide on: hand only."):
                     tr(L"Ci\u0119cie i rzut celuj\u0105 g\u0142ow\u0105: SlashHeadAim / ThrowHeadAim.",L"Slash and throw aim with the head: SlashHeadAim / ThrowHeadAim.")))return false;
@@ -284,8 +309,9 @@ struct VrSettingsRenderer {
                 if(!button(OptSettingRect(1),label))return false;
                 swprintf_s(label,tr(L"Kolor: %s",L"Color: %s"),colors[options.dot.color%4]);
                 if(!button(OptSettingRect(2),label) ||
-                   !button(ScreenRect(false),tr(L"Kalibruj wzrok",L"Calibrate gaze")) ||
-                   !button(ScreenRect(true),tr(L"Zeruj korekt\u0119",L"Reset gaze trim")))return false;
+                   !button(GazeButton(0),tr(L"Kalibruj wzrok",L"Calibrate gaze")) ||
+                   !button(GazeButton(1),tr(L"Inne mody",L"Other mods")) ||
+                   !button(GazeButton(2),tr(L"Zeruj korekt\u0119",L"Reset gaze trim")))return false;
                 using F=Preferences::Feedback;
                 const auto msg=options.feedback==F::Missing?tr(L"Brak danych wzroku",L"No fresh gaze data"):
                     options.feedback==F::Restart?tr(L"Niesp\u00f3jne wyniki. Powt\u00f3rz test.",L"Inconsistent readings. Try again."):
@@ -324,7 +350,8 @@ struct VrSettingsRenderer {
             }
             // The Controls page keeps its hints at y=275..339, so its status line
             // is a small one below them; the other pages are unchanged.
-            const auto status=options.failed?tr(L"B\u0142\u0105d zapisu ustawie\u0144",L"Could not save/apply settings"):
+            const auto status=options.page==0 && !options.failed && !options.pending?
+                tr(L"50-200%  |  Po restarcie gry",L"50-200%  |  Restart to apply"):options.failed?tr(L"B\u0142\u0105d zapisu ustawie\u0144",L"Could not save/apply settings"):
                 options.pending?tr(L"Zapisano. Uruchom gr\u0119 ponownie.",L"Saved. Restart the game."):L"INSERT: VR settings";
             const auto pageStatus=options.page==4 && !options.failed && !options.pending?
                 (*txeye::status()?txeye::wide():tr(L"Brak danych wzroku",L"No fresh gaze data")):status;

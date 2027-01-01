@@ -12,6 +12,7 @@
 #include "txvr_fingers.h"
 #include "txvr_wrist.h"
 #include "txvr_profiles.h"
+#include "txvr_display.h"
 
 namespace d2vr_settings {
 constexpr int Width=640,Height=360;
@@ -48,7 +49,7 @@ enum class Action {None,NisToggle,NisLess,NisMore,Supersample,Voice,Text,HeadRel
     TxrfgFrameGen,TxrfgCrossGpu,DlssToggle,DlssPreset,DlssJitter,TxrfgRestore,
     LeftHanded,SwapSticks,ScreenHeight,ScreenDistance,DotSize,DotBrightness,DotColor,StartCalibration,
     CapturePoint,ResetCalibration,CancelCalibration,FitMinus,FitPlus,FitReset,HolsterMode,ReloadMode,ThrowStyle,ReachGrab,FingerCurl,WristSide,
-    ProfileCustom,ProfileArcade,ProfileHybrid,ProfileSimulation,ProfileReset};
+    ProfileCustom,ProfileArcade,ProfileHybrid,ProfileSimulation,ProfileReset,ShareGaze,ClearSharedGaze};
 // Flat menu and cinema screen, in centimetres: height against the eyes, distance from them.
 inline int NextScreenHeight(int cm) {
     constexpr int steps[]={0,-10,-20,-30,-40,20,10};
@@ -59,16 +60,13 @@ inline bool ScreenHeightValid(int cm){return cm>=-40 && cm<=20 && cm%10==0;}
 inline unsigned NextScreenDistance(unsigned cm){return cm>=300 || cm<150?150:cm/50*50+50;}
 inline bool ScreenDistanceValid(unsigned cm){return cm>=150 && cm<=300;}
 inline bool SupersampleFits(unsigned width,unsigned height,unsigned percent) {
-    const uint64_t w=uint64_t(width)*percent/100,h=uint64_t(height)*percent/100;
-    return w>0 && h>0 && w<=4096 && h<=4096 && w*h<=16000000;
-}
-inline unsigned NextSupersample(unsigned width,unsigned height,unsigned current) {
-    const unsigned next=current==100?125:current==125?150:100;
-    return next==100 || SupersampleFits(width,height,next)?next:100;
+    const auto size=txvr::display::resolution(width,height,percent,{4096,4096},16000000);
+    return size.w>=640 && size.h>=480;
 }
 struct Preferences : txvr::profiles::Values {
     txvr::profiles::Bank profiles{};
-    unsigned profileReturn=0;
+    unsigned profileReturn=0,requestedScale=100;
+    txvr::display::Pad pads[2]{};
     unsigned page=0,nisPercent=20,supersample=100,cinemaMode=0;
     bool nis=true,polishVoice=false,polishText=false,pending=false,failed=false;
     bool headRelativeMovement=false;
@@ -82,6 +80,7 @@ struct Preferences : txvr::profiles::Values {
     txvr::hands::Profile fit{};
     unsigned fitRole=1,fitRow=0;
     txvr::Calibration calibration{};
+    enum class Share {None,Saved,Reset,Missing,Unknown} share=Share::None;
     enum class Feedback {None,Retry,Restart,Saved,Reset,Missing} feedback=Feedback::None;
     uint64_t revision=1;
 };
@@ -99,6 +98,8 @@ constexpr Rect FingerToggle{24,318,242,38};
 constexpr Rect FitEntry{266,276,92,48},FitRole{24,10,295,44},FitReset{328,10,142,44},FitBack{480,10,136,44};
 inline Rect FitStep(unsigned row,bool plus){return {plus?532:24,65+int(row)*42,84,38};}
 constexpr Rect WristEntry{24,10,174,44},WristToggle{24,75,324,48};
+inline Rect GazeButton(int i){return {24+200*i,230,192,34};}
+constexpr Rect ShareSave{24,198,292,52},ShareClear{324,198,292,52};
 constexpr Rect ProfileResetRect{308,10,162,44};
 inline Rect ProfileField(unsigned i){return {24+int(i%2)*300,124+int(i/2)*56,292,48};}
 constexpr Rect AimRect{206,10,148,44};
@@ -225,6 +226,14 @@ public:
         if(!InputPointer(aim))return Action::None;
         if(entry_){Toggle(entryHead_,surface_.space);return Action::None;}
         const auto hit=pointer_.hit;
+        if(preferences_.page==12){
+            if(FitBack.Contains(hit.x,hit.y)){
+                preferences_.page=4;++preferences_.revision;return Action::None;
+            }
+            if(ShareSave.Contains(hit.x,hit.y))return Action::ShareGaze;
+            if(ShareClear.Contains(hit.x,hit.y))return Action::ClearSharedGaze;
+            return Action::None;
+        }
         if(preferences_.page<4 && WristEntry.Contains(hit.x,hit.y)){
             preferences_.profileReturn=preferences_.page;
             preferences_.page=11;++preferences_.revision;return Action::None;
@@ -301,12 +310,19 @@ public:
             if(OptSettingRect(0).Contains(hit.x,hit.y))return Action::DotSize;
             if(OptSettingRect(1).Contains(hit.x,hit.y))return Action::DotBrightness;
             if(OptSettingRect(2).Contains(hit.x,hit.y))return Action::DotColor;
-            if(ScreenRect(false).Contains(hit.x,hit.y))return Action::StartCalibration;
-            if(ScreenRect(true).Contains(hit.x,hit.y))return Action::ResetCalibration;
+            if(GazeButton(0).Contains(hit.x,hit.y))return Action::StartCalibration;
+            if(GazeButton(1).Contains(hit.x,hit.y)){
+                preferences_.share=Preferences::Share::None;
+                preferences_.page=12;++preferences_.revision;return Action::None;
+            }
+            if(GazeButton(2).Contains(hit.x,hit.y))return Action::ResetCalibration;
         } else if(preferences_.page==0) {
             if(OptSettingRect(0).Contains(hit.x,hit.y))return Action::NisToggle;
             if(OptSettingRect(1).Contains(hit.x,hit.y))return hit.x<320?Action::NisLess:Action::NisMore;
-            if(OptSettingRect(2).Contains(hit.x,hit.y))return Action::Supersample;
+            if(OptSettingRect(2).Contains(hit.x,hit.y)){
+                preferences_.requestedScale=txvr::display::slider(hit.x,252,600);
+                return Action::Supersample;
+            }
             if(ScreenRect(false).Contains(hit.x,hit.y))return Action::ScreenHeight;
             if(ScreenRect(true).Contains(hit.x,hit.y))return Action::ScreenDistance;
         } else if(preferences_.page==1) {

@@ -106,6 +106,7 @@ static BOOL CheckedTextOut(HDC dc,int x,int y,LPCWSTR text,int length){
 #undef DeleteDC
 static void Reset(){
     destroyResult=XR_SUCCESS;g_vrSettingsRenderer.Reset();g_vrSettings.Close();
+    for(auto& pad:g_vrSettings.Options().pads)pad=txvr::display::Pad::Sense;
     acquireResult=waitResult=releaseResult=XR_SUCCESS;failStep=0;layers=2;nextIndex=0;
     acquiredCalls=waitCalls=releasedCalls=destroyCalls=createdCalls=0;sink={};
     g_adaptiveFPSMode=d2vr_adaptive::Mode::Off;
@@ -213,13 +214,13 @@ int main(){
     Reset();CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
     destroyResult=XR_ERROR_RUNTIME_FAILURE;g_vrSettingsRenderer.Reset();CHECK(g_vrSettingsRenderer.chain!=XR_NULL_HANDLE);
     destroyResult=XR_SUCCESS;g_vrSettingsRenderer.Reset();CHECK(!g_vrSettingsRenderer.chain);
-    for(bool polish:{false,true})for(unsigned page:{4u,5u,6u,7u,8u,9u,10u,11u}){
+    for(bool polish:{false,true})for(unsigned page:{4u,5u,6u,7u,8u,9u,10u,11u,12u}){
         g_vrSettings.Options().reachGrab=false;
         g_vrSettings.Options().wrist=txvr::wrist::Side::Left;
         Reset();auto& o=g_vrSettings.Options();o.polishText=polish;o.page=page;++o.revision;
         drawnText.clear();CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
-        const wchar_t* en[]={L"Calibrate gaze",L"Look at the dot",L"Support hand influence",L"Reach with your primary hand",L"Physical reload",L"Throwing objects",L"Left wrist",L"Gameplay profiles"};
-        const wchar_t* pl[]={L"Kalibruj wzrok",L"Patrz na punkt",L"Wp\u0142yw drugiej",L"Si\u0119gnij",L"Prze\u0142adowanie",L"Rzucanie przedmiotami",L"Lewy nadgarstek",L"Profile rozgrywki"};
+        const wchar_t* en[]={L"Calibrate gaze",L"Look at the dot",L"Support hand influence",L"Reach with your primary hand",L"Physical reload",L"Throwing objects",L"Left wrist",L"Gameplay profiles",L"Copy correction"};
+        const wchar_t* pl[]={L"Kalibruj wzrok",L"Patrz na punkt",L"Wp\u0142yw drugiej",L"Si\u0119gnij",L"Prze\u0142adowanie",L"Rzucanie przedmiotami",L"Lewy nadgarstek",L"Profile rozgrywki",L"Kopiuj korekt\u0119"};
         auto contains=[&](const wchar_t* label){
             for(const auto& text:drawnText)if(text.find(label)!=std::wstring::npos)return true;
             return false;
@@ -230,7 +231,8 @@ int main(){
             const auto* px=static_cast<const uint32_t*>(g_vrSettingsRenderer.pixels);
             CHECK(px[171*640+562]==o.dot.pixel(8,8));
         }
-        if(page==11) {
+        if(page==12)SaveBitmap(polish?"share-pl.bmp":"share-en.bmp");
+        else if(page==11) {
             for(unsigned id=0;id<4;++id){
                 CHECK(o.profiles.select(txvr::profiles::Id(id),o));++o.revision;drawnText.clear();
                 CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
@@ -312,6 +314,17 @@ int main(){
         CHECK(has(polish?
             (enabled?L"[ ] Rzut mack\u0105: L1 + L3":L"[x] Rzut mack\u0105: L1 + L3"):
             (enabled?L"[ ] Tentacle throw: L1 + L3":L"[x] Tentacle throw: L1 + L3")));
+    }
+    for(bool polish:{false,true}){
+        Reset();auto& o=g_vrSettings.Options();o.polishText=polish;o.page=2;o.leftHanded=o.swapSticks=false;
+        for(auto& pad:o.pads)pad=txvr::display::Pad::Touch;
+        ++o.revision;drawnText.clear();CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
+        CHECK(std::any_of(drawnText.begin(),drawnText.end(),[&](const std::wstring& s){
+            return s.find(polish?L"L chwyt + L klik":L"L grip + L click")!=s.npos;}));
+        SaveBitmap(polish?"touch-pl.bmp":"touch-en.bmp");
+        o.page=0;o.supersample=200;++o.revision;CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
+        SaveBitmap(polish?"scale-pl.bmp":"scale-en.bmp");
+        o.supersample=100;
     }
     // Left-handed mode and swapped sticks: both rows, hints that name the
     // controls the player will use, and no label outside its row or the panel.

@@ -4808,7 +4808,7 @@ bool InitXrGamepadActions() {
     XrSessionActionSetsAttachInfo attach{ XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO };
     attach.countActionSets = 1;
     attach.actionSets = &g_padActionSet;
-    if (XR_FAILED((txeye::bind(g_xrSession, &attach), xrAttachSessionActionSets(g_xrSession, &attach)))) return false;
+    if (XR_FAILED((txeye::bind(g_xrSession, &attach,false), xrAttachSessionActionSets(g_xrSession, &attach)))) return false;
 
     g_padActionsReady = true;
     Log("OpenXR gamepad actions attached (VR controllers -> XInput port 0)");
@@ -5218,6 +5218,9 @@ bool SyncOpenXRGamepad(XINPUT_STATE* out) {
             char name[XR_MAX_PATH_LENGTH]="none"; uint32_t length=0;
             if(XR_SUCCEEDED(xrGetCurrentInteractionProfile(g_xrSession,h ? g_pathHandRight:g_pathHandLeft,&profile)) && profile.interactionProfile)
                 xrPathToString(g_xrInstance,profile.interactionProfile,sizeof(name),&length,name);
+            auto& menu=g_vrSettings.Options();
+            const auto pad=txvr::display::controller(name);
+            if(menu.pads[h]!=pad){menu.pads[h]=pad;++menu.revision;}
             Log("[XRInput] %s profile=%s",h ? "R":"L",name);
             static XrPath hapticProfile[2]={XR_NULL_PATH,XR_NULL_PATH};
             if(g_actHaptic[h] && profile.interactionProfile!=hapticProfile[h]) {

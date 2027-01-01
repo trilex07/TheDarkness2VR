@@ -1,5 +1,6 @@
 #pragma once
 #include "tx_eye_status.h"
+#include "txvr_consent.h"
 #include <openxr/openxr.h>
 #include <vector>
 namespace txeye {
@@ -8,6 +9,8 @@ struct Runtime {
     XrInstance instance{};
     XrSession session{};
     bool ext{},fb{};
+    Correction correction{};
+    consent::Slot* choice{};
     XrSpace view{},space{};
     XrAction action{};
     XrEyeTrackerFB tracker{};
@@ -53,7 +56,7 @@ inline XrResult create(PFN_xrGetInstanceProcAddr get,PFN_xrCreateInstance fn,
     if(result==XR_SUCCESS)rt.instance=*instance;
     return result;
 }
-inline void bind(XrSession session,const XrSessionActionSetsAttachInfo* sets,bool reuse=false) {
+inline void bind(XrSession session,const XrSessionActionSetsAttachInfo* sets,bool reuse=false,const wchar_t* game=nullptr) {
     // The session owns the spaces and tracker. Rebind before the single action-set attachment.
     if(!rt.instance||(!rt.ext&&!rt.fb)||!sets->countActionSets)return;
     rt.session=session;rt.view={};rt.space={};rt.tracker={};rt.action={};
@@ -70,7 +73,14 @@ inline void bind(XrSession session,const XrSessionActionSetsAttachInfo* sets,boo
     if(rt.ext)p.next=&ext;
     if(rt.fb){fb.next=p.next;p.next=&fb;}
     if(!system||!props||system(rt.instance,&request,&id)!=XR_SUCCESS||props(rt.instance,id,&p)!=XR_SUCCESS)return;
-    {std::lock_guard<std::mutex> lock(guard);cache.device=identify(p.systemName);}
+    const auto device=identify(p.systemName);
+    {std::lock_guard<std::mutex> lock(guard);cache.device=device;}
+    rt.choice=nullptr;
+    rt.correction=game && (ext.supportsEyeGazeInteraction || fb.supportsEyeTracking)?Correction::load(device):Correction{};
+    if(rt.correction.enabled){
+        rt.choice=&consent::slots[unsigned(device)];
+        rt.choice->request(game,device);
+    }
     auto ref=TX_XR(CreateReferenceSpace);
     XrReferenceSpaceCreateInfo vi{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
     vi.referenceSpaceType=XR_REFERENCE_SPACE_TYPE_VIEW;
@@ -144,6 +154,15 @@ inline bool sample(XrSession session,XrTime time,XrSpace base={},XrQuaternionf* 
                 float n=std::sqrt(q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w);
                 q={q.x/n,q.y/n,q.z/n,q.w/n};
             }
+        }
+    }
+    if(rt.correction.enabled && (!rt.choice || rt.choice->state.load()==consent::Choice::Shared) && unit(q)){
+        if(base==rt.view)q=rt.correction.apply(q,{0,0,0,1});
+        else if(rt.locate) {
+            XrSpaceLocation view{XR_TYPE_SPACE_LOCATION};
+            constexpr auto tracked=XR_SPACE_LOCATION_ORIENTATION_VALID_BIT|XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT;
+            if(rt.locate(rt.view,base,time,&view)==XR_SUCCESS && (view.locationFlags&tracked)==tracked &&
+               unit(view.pose.orientation))q=rt.correction.apply(q,view.pose.orientation);
         }
     }
     std::lock_guard<std::mutex> lock(guard);
