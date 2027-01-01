@@ -7,6 +7,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include "tx_eye.h"
+#include "txvr_gaze_trim.h"
 #include "shared_reader_fence.h"
 #include <delayimp.h>
 #include <shlobj.h>
@@ -218,6 +219,7 @@ bool g_nativeLeftAim=false;
 bool g_nativeWeaponPose=false;
 char g_activeIni[MAX_PATH]={}; // absolute INI LoadConfig used; live-read settings
 bool g_weaponWheelEnabled=true;   // [Input] WeaponWheel: hold R3 -> dual weapon wheels
+static txvr::GazeProfiles g_gazeProfiles;
 bool g_eyeTrackingEnabled=true;   // [EyeTracking] Enabled: read PSVR2 Toolkit gaze from the bridge
 bool g_simulatorGaze=false;       // isolated synthetic gaze section, simulator lab only
 bool g_gazeDotEnabled=false;      // [EyeTracking] GazeDot: debug ring at the gaze (axes verified 2026-11-01)
@@ -1005,6 +1007,14 @@ void LoadConfig() {
     g_crouchStickDown = GetPrivateProfileIntA("Input", "CrouchStickDown", 1, chosenIni) != 0;
     g_ammoHudEnabled = GetPrivateProfileIntA("Input", "AmmoHud", 1, chosenIni) != 0;
     g_eyeTrackingEnabled = GetPrivateProfileIntA("EyeTracking", "Enabled", 1, chosenIni) != 0;
+    const auto loadTrim=[&](const char* section) {
+        char right[32]{},up[32]{};
+        GetPrivateProfileStringA(section,"RightTenths","0",right,sizeof right,chosenIni);
+        GetPrivateProfileStringA(section,"UpTenths","0",up,sizeof up,chosenIni);
+        return txvr::GazeTrim::fromText(right,up);
+    };
+    g_gazeProfiles={loadTrim("Gaze.OpenXR"),loadTrim("Gaze.QuestPro"),
+        loadTrim("Gaze.Pimax"),loadTrim("Gaze.SteamFrame"),loadTrim("Gaze.PSVR2")};
     g_gazeDotEnabled = GetPrivateProfileIntA("EyeTracking", "GazeDot", 0, chosenIni) != 0;
     g_gazeGrab = GetPrivateProfileIntA("EyeTracking", "GazeGrab", 1, chosenIni) != 0;
     g_throwTargetAssist = GetPrivateProfileIntA("Input", "ThrowTargetAssist", 1, chosenIni) != 0;

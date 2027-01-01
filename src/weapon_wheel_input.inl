@@ -545,7 +545,7 @@ static void ApplyWeaponWheel(XINPUT_GAMEPAD& gp) {
                        kWheelSizeM,kWheelSizeM,gu,gv)) {
                     // Plane units: quad spans [-1,1]; wheel radius .9, centre disc .23.
                     const int sector=d2vr_wheel::SectorFromOffset((gu-.5f)*2,(gv-.5f)*2,w.menu.count,.23f);
-                    if(sector>=0) { w.pick.hover=sector; w.pick.touched=true; }
+                    w.pick.Gaze(sector,w.menu.count);
                 }
                 if(w.pick.hover!=before && w.pick.hover>=0)
                     Log("[WeaponWheel] %s hand hovers item %d (kind=%d slot=%d)",RoleSideName(h),w.pick.hover,

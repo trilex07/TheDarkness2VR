@@ -31,9 +31,10 @@ inline void toolkit(bool valid=true) {
 inline bool fresh(Clock::time_point t) {
     return t!=Clock::time_point{} && Clock::now()-t<std::chrono::milliseconds(100);
 }
-inline bool read(float* out=nullptr, unsigned* age=nullptr) {
+inline bool read(float* out=nullptr, unsigned* age=nullptr, Device* device=nullptr) {
     std::lock_guard<std::mutex> lock(guard);
     if(!fresh(cache.xr)) return false;
+    if(device) *device=cache.device;
     if(out) std::memcpy(out,cache.ray,sizeof cache.ray);
     if(age) *age=unsigned(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-cache.xr).count());
     return true;

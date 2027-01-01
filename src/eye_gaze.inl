@@ -77,7 +77,9 @@ static GazeAxes CurrentGazeAxes() {
 static bool LatestGaze(XrVector3f& dir,uint64_t* sampleMs=nullptr) {
     if(!g_eyeTrackingEnabled) return false;
     float ray[3]; unsigned age{};
-    if(!g_simulatorGaze && txeye::read(ray,&age)){
+    txeye::Device device{};
+    if(!g_simulatorGaze && txeye::read(ray,&age,&device)){
+        g_gazeProfiles.get(device).apply(ray[0],ray[1],ray[2]);
         dir={ray[0],ray[1],ray[2]};
         if(sampleMs)*sampleMs=GetTickCount64()-age;
         return true;
@@ -107,7 +109,10 @@ static bool LatestGaze(XrVector3f& dir,uint64_t* sampleMs=nullptr) {
     const float n=std::sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);
     if(!(n>.5f && n<1.5f)) return false;
     dir={v[0]/n,v[1]/n,v[2]/n};
-    if(!g_simulatorGaze)txeye::toolkit();
+    if(!g_simulatorGaze) {
+        g_gazeProfiles.sony.apply(dir.x,dir.y,dir.z);
+        txeye::toolkit();
+    }
     if(sampleMs)*sampleMs=s.publishMs;
     return true;
 }
