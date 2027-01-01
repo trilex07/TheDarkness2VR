@@ -36,6 +36,12 @@ static void LoadVrPreferences(const char* ini) {
     const unsigned legacyLaser=GetPrivateProfileIntA("VRSettings","WeaponLaser",0,ini)!=0;
     o.weaponLaser=GetPrivateProfileIntA("VRSettings","AimIndicator",legacyLaser,ini);
     if(o.weaponLaser>2)o.weaponLaser=0;
+    o.dot.size=GetPrivateProfileIntA("VRSettings","DotSize",1,ini);
+    o.dot.brightness=GetPrivateProfileIntA("VRSettings","DotBrightness",1,ini);
+    o.dot.color=GetPrivateProfileIntA("VRSettings","DotColor",0,ini);
+    if(o.dot.size>3)o.dot.size=1;
+    if(o.dot.brightness>2)o.dot.brightness=1;
+    if(o.dot.color>3)o.dot.color=0;
     o.cinemaMode=GetPrivateProfileIntA("VRSettings","CinemaMode",0,ini);
     if(o.cinemaMode>2)o.cinemaMode=0;
     g_vrCinemaMode.store(o.cinemaMode,std::memory_order_release);
@@ -94,6 +100,42 @@ static void ApplyVrSettingsAction(d2vr_settings::Action action) {
     if(action==Action::None)return;
     auto& o=g_vrSettings.Options();const auto previous=o;bool ok=true;
     switch(action) {
+    case Action::DotSize:o.dot.size=(o.dot.size+1)%4;ok=VrWrite("DotSize",o.dot.size);break;
+    case Action::DotBrightness:o.dot.brightness=(o.dot.brightness+1)%3;ok=VrWrite("DotBrightness",o.dot.brightness);break;
+    case Action::DotColor:o.dot.color=(o.dot.color+1)%4;ok=VrWrite("DotColor",o.dot.color);break;
+    case Action::CancelCalibration:o.page=4;o.calibration={};o.feedback=Preferences::Feedback::None;break;
+    case Action::StartCalibration:
+    case Action::ResetCalibration:
+    case Action::CapturePoint: {
+        using F=Preferences::Feedback;
+        using Result=txvr::Calibration::Result;
+        txeye::Device d{};txvr::Calibration::Ray measured{},target{};XrPosef head{};
+        if(!ReadCalibrationGaze(d,measured,head)) {
+            o.feedback=o.page==5?F::Retry:F::Missing;
+            break;
+        }
+        if(action==Action::ResetCalibration) {
+            ok=d2vr_trim::save(g_activeIni,d,0,0);o.feedback=F::Reset;break;
+        }
+        if(action==Action::StartCalibration) {
+            o.calibration={};o.calibration.device=d;o.feedback=F::None;o.page=5;break;
+        }
+        if(o.page!=5)break;
+        auto& cal=o.calibration;
+        if(d!=cal.device) {o.feedback=F::Restart;o.page=4;cal={};break;}
+        if(!TargetRay(g_vrSettings.Surface(),head,cal.count,target)){o.feedback=F::Retry;break;}
+        const auto result=cal.add(d,target,measured);
+        if(result==Result::Next)o.feedback=F::None;
+        else if(result==Result::Retry)o.feedback=F::Retry;
+        else {
+            if(result==Result::Ready) {
+                ok=d2vr_trim::save(g_activeIni,d,cal.right,cal.up);
+                o.feedback=F::Saved;
+            } else o.feedback=F::Restart;
+            o.page=4;cal={};
+        }
+        break;
+    }
     case Action::NisToggle:o.nis=!o.nis;ok=VrWrite("NIS",o.nis);break;
     case Action::NisLess:o.nisPercent=o.nisPercent>=10?o.nisPercent-10:0;ok=VrWrite("NISPercent",o.nisPercent);break;
     case Action::NisMore:o.nisPercent=std::min(100u,o.nisPercent+10);ok=VrWrite("NISPercent",o.nisPercent);break;
@@ -182,7 +224,10 @@ static void ApplyVrSettingsAction(d2vr_settings::Action action) {
     default:break;
     }
     if(ok && action==Action::CinemaMode)g_cinemaOverrideRequest.store(0,std::memory_order_release);
-    if(!ok)o=previous;
+    if(!ok){
+        o=previous;
+        if(action==Action::CapturePoint){o.page=4;o.calibration={};o.feedback=Preferences::Feedback::None;}
+    }
     if(action==Action::LeftHanded || action==Action::SwapSticks) {
         d2vr_handed::HandMap map;map.leftHanded=o.leftHanded;map.swapSticks=o.swapSticks;
         g_handed.Request(map);

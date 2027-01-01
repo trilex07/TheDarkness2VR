@@ -79,6 +79,17 @@ int main(){
         AimAt(settings,x,y);CHECK(settings.InputSettings(aim)==Action::None);
         AimAt(settings,x,y,1);return settings.InputSettings(aim);
     };
+    CHECK(click(260,30)==Action::None && settings.Options().page==4);
+    CHECK(click(80,135)==Action::DotSize);
+    CHECK(click(80,166)==Action::DotBrightness);
+    CHECK(click(80,204)==Action::DotColor);
+    CHECK(click(80,245)==Action::StartCalibration);
+    CHECK(click(480,245)==Action::ResetCalibration);
+    settings.Options().page=5;
+    CHECK(click(260,30)==Action::None && settings.Options().page==5);
+    CHECK(click(320,180)==Action::CapturePoint);
+    CHECK(click(540,320)==Action::CancelCalibration);
+    settings.Options().page=0;
     CHECK(click(80,135)==Action::NisToggle);
     CHECK(click(80,181)==Action::NisLess);
     CHECK(click(550,181)==Action::NisMore);

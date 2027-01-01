@@ -25,6 +25,14 @@ static void Log(const char*,...){}
 static std::atomic<uint64_t> g_cinemaOverrideRequest{0};
 static std::atomic<bool> g_tentacleButtonThrow{false},g_tentacleControllerGuide{false}; static bool g_tentacleTapThrow=false;
 static float g_cinemaDistanceM=2.f;static std::atomic<int> g_screenHeightCm{0};
+#include "../src/gaze_profile_store.h"
+static bool tracked=false;
+static txeye::Device model=txeye::Device::Quest;
+static XrPosef view{{0,0,0,1},{0,0,0}};
+static txvr::Calibration::Ray sample{0,0,-1};
+static bool ReadCalibrationGaze(txeye::Device& d,txvr::Calibration::Ray& r,XrPosef& head) {
+    d=model;r=sample;head=view;return tracked;
+}
 #include "../src/vr_settings_config.inl"
 int main(){
     using namespace d2vr_settings;
@@ -34,6 +42,35 @@ int main(){
     LoadVrPreferences(g_activeIni);
     CHECK(!g_vrSettings.Options().polishText&&!g_vrSettings.Options().polishVoice);
     CHECK(!g_vrSettings.Options().headRelativeMovement&&!g_vrSettings.Options().weaponLaser);
+    {
+        auto& o=g_vrSettings.Options();
+        using F=Preferences::Feedback;
+        ApplyVrSettingsAction(Action::DotColor);ApplyVrSettingsAction(Action::DotSize);ApplyVrSettingsAction(Action::DotBrightness);
+        o={};LoadVrPreferences(g_activeIni);
+        CHECK(o.dot.size==2 && o.dot.color==1 && o.dot.brightness==2);
+        CHECK(g_vrSettings.Toggle(view,(XrSpace)1));o.page=4;
+        ApplyVrSettingsAction(Action::StartCalibration);CHECK(o.page==4 && o.feedback==F::Missing);
+        tracked=true;ApplyVrSettingsAction(Action::StartCalibration);CHECK(o.page==5);
+        tracked=false;ApplyVrSettingsAction(Action::CapturePoint);CHECK(o.calibration.count==0 && o.feedback==F::Retry);
+        tracked=true;model=txeye::Device::Frame;ApplyVrSettingsAction(Action::CapturePoint);
+        CHECK(o.page==4 && o.feedback==F::Restart);
+        model=txeye::Device::Quest;ApplyVrSettingsAction(Action::StartCalibration);
+        for(unsigned i=0;i<5;++i){
+            CHECK(o.calibration.count==i);
+            CHECK(TargetRay(g_vrSettings.Surface(),view,i,sample));
+            txvr::GazeTrim::fromText("-10","0").apply(sample.x,sample.y,sample.z);
+            ApplyVrSettingsAction(Action::CapturePoint);
+        }
+        CHECK(o.page==4 && o.feedback==F::Saved && !o.failed);
+        d2vr_trim::load(g_activeIni);
+        CHECK(std::fabs(d2vr_trim::current(model).sx-.0174524f)<1e-5f);
+        CHECK(d2vr_trim::current(txeye::Device::Frame).sx==0);
+        ApplyVrSettingsAction(Action::StartCalibration);ApplyVrSettingsAction(Action::CancelCalibration);
+        CHECK(o.page==4 && d2vr_trim::current(model).sx>0);
+        ApplyVrSettingsAction(Action::ResetCalibration);
+        CHECK(o.feedback==F::Reset && d2vr_trim::current(model).sx==0);
+        g_vrSettings.Close();o={};LoadVrPreferences(g_activeIni);
+    }
     for(bool text:{false,true})for(bool voice:{false,true}) {
         CHECK(WritePrivateProfileStringA("VRSettings","PolishText",text?"1":"0",g_activeIni));
         CHECK(WritePrivateProfileStringA("VRSettings","PolishVoice",voice?"1":"0",g_activeIni));

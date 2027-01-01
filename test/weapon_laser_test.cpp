@@ -29,6 +29,7 @@ static bool g_laserFromBarrel=false;
 #include "../src/weapon_laser.inl"
 int main(){
     for(unsigned mode:{1u,2u})for(unsigned bits=0;bits<1024;++bits)for(unsigned limit=1;limit<=3;++limit){
+        g_vrSettings.Options().dot.size=(bits>>4)&3;
         g_vrSettings.Options().weaponLaser=(bits&1)?mode:0;paused=bool(bits&2);
         available=bool(bits&4);owned=bool(bits&8);hand[0]=bool(bits&16);hand[1]=bool(bits&32);
         g_wheelGate.open=bool(bits&64);rendered=bool(bits&128);
@@ -48,7 +49,7 @@ int main(){
             if(mode==1) {CHECK(q->subImage.imageRect.extent.width==1);CHECK(q->size.height>7.9f);}
             else {CHECK(q->subImage.imageRect.extent.width==16);CHECK(q->subImage.imageRect.offset.x==32);
                 CHECK(q->layerFlags&XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT);
-                CHECK(q->size.width==.023f&&q->size.height==.023f);}
+                const float diameter=.023f*g_vrSettings.Options().dot.scale();CHECK(q->size.width==diameter&&q->size.height==diameter);}
 }
     }
     // Long-axis endpoint and dot share one finite aim ray across rotations.

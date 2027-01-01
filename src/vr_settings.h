@@ -2,6 +2,8 @@
 #include "vest_signal.h"
 #include "vr_menu_pointer.h"
 #include "adaptive_fps.h"
+#include "txvr_calibration.h"
+#include "txvr_reticle.h"
 
 namespace d2vr_settings {
 constexpr int Width=640,Height=360;
@@ -36,7 +38,8 @@ inline bool Neutral(bool tracked,uint16_t buttons,float lt,float rt,float lx,flo
 enum class Action {None,NisToggle,NisLess,NisMore,Supersample,Voice,Text,HeadRelativeMovement,WeaponLaser,CinemaMode,
     TentacleControllerGuide,TentacleButtonThrow,
     TxrfgFrameGen,TxrfgCrossGpu,DlssToggle,DlssPreset,DlssJitter,TxrfgRestore,
-    LeftHanded,SwapSticks,ScreenHeight,ScreenDistance};
+    LeftHanded,SwapSticks,ScreenHeight,ScreenDistance,DotSize,DotBrightness,DotColor,StartCalibration,
+    CapturePoint,ResetCalibration,CancelCalibration};
 // Flat menu and cinema screen, in centimetres: height against the eyes, distance from them.
 inline int NextScreenHeight(int cm) {
     constexpr int steps[]={0,-10,-20,-30,-40,20,10};
@@ -64,6 +67,9 @@ struct Preferences {
     bool tentacleTapThrow=false; // INI only; changes the help line
     bool dlssEnabled=false,dlssHighPreset=true,dlssJitter=true;
     unsigned weaponLaser=0; // 0 Off, 1 Laser, 2 Dot; legacy WeaponLaser INI is fallback only
+    txvr::Reticle dot{};
+    txvr::Calibration calibration{};
+    enum class Feedback {None,Retry,Restart,Saved,Reset,Missing} feedback=Feedback::None;
     uint64_t revision=1;
 };
 inline Rect TabRect(unsigned i){return {24+int(i)*150,66,144,42};}
@@ -73,6 +79,26 @@ inline Rect ScreenRect(bool distance){return {distance?324:24,230,292,34};}
 inline Rect ControlRect(unsigned i){return {24,116+int(i)*32,592,30};}
 // The first two control rows hold two settings each; the right part is narrower.
 inline Rect HalfRect(const Rect& r,bool right){return {right?r.x+348:r.x,r.y,right?r.w-348:340,r.h};}
+constexpr Rect AimRect{206,10,148,44};
+constexpr Rect CancelRect{480,302,128,44};
+inline Rect PointRect(unsigned step) {
+    constexpr int x[]={320,100,540,320,320},y[]={180,180,180,76,282};
+    return step<5?Rect{x[step]-27,y[step]-27,54,54}:Rect{};
+}
+inline bool TargetRay(const d2vr_menu::Surface& surface,const XrPosef& head,unsigned step,txvr::Calibration::Ray& out) {
+    using namespace d2vr_menu::detail;
+    double h[4],s[4];
+    if(step>=5 || !Pose(head,h) || !Pose(surface.pose,s) || !(surface.width>0 && surface.height>0))return false;
+    const auto r=PointRect(step);
+    const auto shift=Rotate(s,{((r.x+27.)/Width-.5)*surface.width,(.5-(r.y+27.)/Height)*surface.height,0});
+    const auto& p=surface.pose.position;
+    h[0]=-h[0];h[1]=-h[1];h[2]=-h[2];
+    const auto v=Rotate(h,Add(shift,{p.x-head.position.x,p.y-head.position.y,p.z-head.position.z}));
+    const auto n=std::sqrt(v.x*v.x+v.y*v.y+v.z*v.z);
+    if(!(n>.05) || !Finite(v))return false;
+    out={float(v.x/n),float(v.y/n),float(v.z/n)};
+    return txvr::Calibration::valid(out);
+}
 class Panel {
     d2vr_menu::Capture capture_;
     d2vr_menu::Navigation navigation_;
@@ -120,7 +146,7 @@ public:
     const d2vr_menu::Surface& Surface()const{return surface_;}
     const d2vr_menu::Actions& Pointer()const{return pointer_;}
     const d2vr_menu::Aim& Aim()const{return aim_;}
-    void Close(){open_=entry_=presented_=false;inputFrame_=0;capture_.Reset();navigation_.Reset();pointer_={};}
+    void Close(){if(preferences_.page==5){preferences_.page=4;preferences_.calibration={};++preferences_.revision;}open_=entry_=presented_=false;inputFrame_=0;capture_.Reset();navigation_.Reset();pointer_={};}
     void SuspendSurface(){presented_=false;inputFrame_=0;capture_.Reset();pointer_={};}
     bool Toggle(const XrPosef& head,XrSpace space) {
         if(open_){Close();return false;}
@@ -177,12 +203,25 @@ public:
         if(!InputPointer(aim))return Action::None;
         if(entry_){Toggle(entryHead_,surface_.space);return Action::None;}
         const auto hit=pointer_.hit;
+        if(preferences_.page==5) {
+            if(CancelRect.Contains(hit.x,hit.y))return Action::CancelCalibration;
+            return PointRect(preferences_.calibration.count).Contains(hit.x,hit.y)?Action::CapturePoint:Action::None;
+        }
+        if(AimRect.Contains(hit.x,hit.y)) {
+            preferences_.page=4;preferences_.feedback=Preferences::Feedback::None;++preferences_.revision;return Action::None;
+        }
         if(VestRect.Contains(hit.x,hit.y)){trilex_vest::cycle();++preferences_.revision;return Action::None;}
         if(CloseRect.Contains(hit.x,hit.y)){Close();return Action::None;}
         for(unsigned i=0;i<4;++i)if(TabRect(i).Contains(hit.x,hit.y)) {
             preferences_.page=i;++preferences_.revision;return Action::None;
         }
-        if(preferences_.page==0) {
+        if(preferences_.page==4) {
+            if(OptSettingRect(0).Contains(hit.x,hit.y))return Action::DotSize;
+            if(OptSettingRect(1).Contains(hit.x,hit.y))return Action::DotBrightness;
+            if(OptSettingRect(2).Contains(hit.x,hit.y))return Action::DotColor;
+            if(ScreenRect(false).Contains(hit.x,hit.y))return Action::StartCalibration;
+            if(ScreenRect(true).Contains(hit.x,hit.y))return Action::ResetCalibration;
+        } else if(preferences_.page==0) {
             if(OptSettingRect(0).Contains(hit.x,hit.y))return Action::NisToggle;
             if(OptSettingRect(1).Contains(hit.x,hit.y))return hit.x<320?Action::NisLess:Action::NisMore;
             if(OptSettingRect(2).Contains(hit.x,hit.y))return Action::Supersample;

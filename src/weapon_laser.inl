@@ -20,6 +20,10 @@ static void AppendWeaponLaserLayers(const XrCompositionLayerBaseHeader** layers,
                 d2vr_gameplay::WeaponBeam(aim,head,g_xrSpace,poses[h],sizes[h],g_laserFromBarrel));
     }
     if(!visible[0]&&!visible[1])return;
+    if(g_vrSettings.Options().weaponLaser==2) {
+        const float factor=g_vrSettings.Options().dot.scale();
+        for(auto& size:sizes){size.width*=factor;size.height*=factor;}
+    }
     XrCompositionLayerQuad texture{XR_TYPE_COMPOSITION_LAYER_QUAD};
     if(!g_weaponLaserRenderer.Render(texture,true))return;
     const unsigned limit=std::min(capacity,g_weaponLaserRenderer.maxLayers);

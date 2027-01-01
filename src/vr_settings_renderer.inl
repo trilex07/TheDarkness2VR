@@ -105,7 +105,16 @@ struct VrSettingsRenderer {
         };
         if(entry) {
             if(!Text(210,24,L"VR settings"))return false;
+        } else if(options.page==5) {
+            wchar_t message[120]{};
+            swprintf_s(message,tr(L"%u/5  Patrz na punkt i kliknij go kontrolerem.",L"%u/5  Look at the dot and click it with your controller."),options.calibration.count+1);
+            const auto r=PointRect(options.calibration.count);
+            if(!Text(24,12,message) || !button(CancelRect,tr(L"Anuluj",L"Cancel")) ||
+               !Fill(r,RGB(34,66,92)) || !Fill({r.x+22,r.y+22,10,10},RGB(255,235,96)))return false;
+            if(options.feedback==Preferences::Feedback::Retry &&
+                !SmallText(24,322,tr(L"Brak stabilnego odczytu. Kliknij ponownie.",L"No stable reading. Try this point again.")))return false;
         } else {
+            if(!button(AimRect,tr(L"Celownik",L"Aim / Gaze"),options.page==4))return false;
             if(!button(VestRect,trilex_vest::label(),trilex_vest::get()!=0)||!Text(24,22,L"DARKNESS II VR"))return false;
             const wchar_t* tabs[]={tr(L"Obraz",L"Video"),tr(L"J\u0119zyk",L"Language"),
                 tr(L"Sterowanie",L"Controls"),tr(L"Optymalizacja",L"Optimization")};
@@ -157,6 +166,23 @@ struct VrSettingsRenderer {
                    !SmallText(28,323,options.tentacleTapThrow?
                     tr(L"Chwyt i kr\u00f3tki rzut: wzrok lub kontroler. Celownik: kontroler.",L"Grab and tap throw: gaze or hand. Guide on: hand only."):
                     tr(L"Ci\u0119cie i rzut celuj\u0105 g\u0142ow\u0105: SlashHeadAim / ThrowHeadAim.",L"Slash and throw aim with the head: SlashHeadAim / ThrowHeadAim.")))return false;
+            } else if(options.page==4) {
+                const wchar_t* colors[]={tr(L"Czerwony",L"Red"),tr(L"Zielony",L"Green"),tr(L"Niebieski",L"Blue"),tr(L"\u017b\u00f3\u0142ty",L"Yellow")};
+                swprintf_s(label,tr(L"Rozmiar kropki: %d%%",L"Dot size: %d%%"),int(options.dot.scale()*100+.5f));
+                if(!button(OptSettingRect(0),label))return false;
+                swprintf_s(label,tr(L"Jasno\u015b\u0107: %u / 3",L"Brightness: %u / 3"),options.dot.brightness+1);
+                if(!button(OptSettingRect(1),label))return false;
+                swprintf_s(label,tr(L"Kolor: %s",L"Color: %s"),colors[options.dot.color%4]);
+                if(!button(OptSettingRect(2),label) ||
+                   !button(ScreenRect(false),tr(L"Kalibruj wzrok",L"Calibrate gaze")) ||
+                   !button(ScreenRect(true),tr(L"Zeruj korekt\u0119",L"Reset gaze trim")))return false;
+                using F=Preferences::Feedback;
+                const auto msg=options.feedback==F::Missing?tr(L"Brak danych wzroku",L"No fresh gaze data"):
+                    options.feedback==F::Restart?tr(L"Niesp\u00f3jne wyniki. Powt\u00f3rz test.",L"Inconsistent readings. Try again."):
+                    options.feedback==F::Saved?tr(L"Zapisano korekt\u0119",L"Gaze trim saved"):
+                    options.feedback==F::Reset?tr(L"Wyzerowano korekt\u0119",L"Gaze trim reset"):
+                    tr(L"Wybierz punkt w Sterowaniu.",L"Select Dot in Controls to see it in game.");
+                if(!SmallText(24,322,msg))return false;
             } else {
                 const auto tc=d2vr_txfg::LoadLive();
                 const Rect r0=OptSettingRect(0),r1=OptSettingRect(1),r2=OptSettingRect(2);
@@ -188,12 +214,23 @@ struct VrSettingsRenderer {
             // is a small one below them; the other pages are unchanged.
             const auto status=options.failed?tr(L"B\u0142\u0105d zapisu ustawie\u0144",L"Could not save/apply settings"):
                 options.pending?tr(L"Zapisano. Uruchom gr\u0119 ponownie.",L"Saved. Restart the game."):L"INSERT: VR settings";
-            if(!(options.page==2?SmallText(28,339,!options.failed&&!options.pending&&*txeye::status()?txeye::wide():status):Text(24,280,status)) ||
+            const auto pageStatus=options.page==4 && !options.failed && !options.pending?
+                (*txeye::status()?txeye::wide():tr(L"Brak danych wzroku",L"No fresh gaze data")):status;
+            if(!(options.page==2?SmallText(28,339,!options.failed&&!options.pending&&*txeye::status()?txeye::wide():status):options.page==4?SmallText(24,284,pageStatus):Text(24,280,status)) ||
                !button(CloseRect,tr(L"Zamknij",L"Close")))return false;
         }
         if(pointer.visible && !Fill({std::max(0,px-3),std::max(0,py-3),
            std::min(7,Width-std::max(0,px-3)),std::min(7,Height-std::max(0,py-3))},RGB(80,240,255)))return false;
         if(!GdiFlush())return false;
+        // Magnified preview uses the same palette and relative diameter as the compositor dot.
+        if(!entry && options.page==4) {
+            auto texels=static_cast<uint32_t*>(pixels);
+            const int diameter=int(24*options.dot.scale()+.5f);
+            for(int y=0;y<diameter;++y)for(int x=0;x<diameter;++x) {
+                const auto color=options.dot.pixel(x*16/diameter,y*16/diameter);
+                if(color)texels[(171+y-diameter/2)*Width+562+x-diameter/2]=color;
+            }
+        }
         drawnTracking=txeye::status();drawnPreferences=options.revision;drawnEntry=entry;
         drawnPointer=pointer.visible;drawnX=px;drawnY=py;++revision;return true;
     }
@@ -219,8 +256,7 @@ struct VrSettingsRenderer {
             auto texels=static_cast<uint32_t*>(pixels);texels[0]=0xFFFF4030;
             // A separate round swatch; the legacy beam still samples texel0.
             for(int y=0;y<16;++y)for(int x=0;x<16;++x) {
-                const float dx=x-7.5f,dy=y-7.5f;
-                texels[y*d2vr_settings::Width+32+x]=dx*dx+dy*dy<=16.f?0xFFFFABA0:(dx*dx+dy*dy<=49.f?0xFFFF3020:0);
+                texels[y*d2vr_settings::Width+32+x]=g_vrSettings.Options().dot.pixel(x,y);
             }
         }
         if(!acquired) {

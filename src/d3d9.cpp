@@ -219,7 +219,7 @@ bool g_nativeLeftAim=false;
 bool g_nativeWeaponPose=false;
 char g_activeIni[MAX_PATH]={}; // absolute INI LoadConfig used; live-read settings
 bool g_weaponWheelEnabled=true;   // [Input] WeaponWheel: hold R3 -> dual weapon wheels
-static txvr::GazeProfiles g_gazeProfiles;
+#include "gaze_profile_store.h"
 bool g_eyeTrackingEnabled=true;   // [EyeTracking] Enabled: read PSVR2 Toolkit gaze from the bridge
 bool g_simulatorGaze=false;       // isolated synthetic gaze section, simulator lab only
 bool g_gazeDotEnabled=false;      // [EyeTracking] GazeDot: debug ring at the gaze (axes verified 2026-11-01)
@@ -1007,14 +1007,7 @@ void LoadConfig() {
     g_crouchStickDown = GetPrivateProfileIntA("Input", "CrouchStickDown", 1, chosenIni) != 0;
     g_ammoHudEnabled = GetPrivateProfileIntA("Input", "AmmoHud", 1, chosenIni) != 0;
     g_eyeTrackingEnabled = GetPrivateProfileIntA("EyeTracking", "Enabled", 1, chosenIni) != 0;
-    const auto loadTrim=[&](const char* section) {
-        char right[32]{},up[32]{};
-        GetPrivateProfileStringA(section,"RightTenths","0",right,sizeof right,chosenIni);
-        GetPrivateProfileStringA(section,"UpTenths","0",up,sizeof up,chosenIni);
-        return txvr::GazeTrim::fromText(right,up);
-    };
-    g_gazeProfiles={loadTrim("Gaze.OpenXR"),loadTrim("Gaze.QuestPro"),
-        loadTrim("Gaze.Pimax"),loadTrim("Gaze.SteamFrame"),loadTrim("Gaze.PSVR2")};
+    d2vr_trim::load(chosenIni);
     g_gazeDotEnabled = GetPrivateProfileIntA("EyeTracking", "GazeDot", 0, chosenIni) != 0;
     g_gazeGrab = GetPrivateProfileIntA("EyeTracking", "GazeGrab", 1, chosenIni) != 0;
     g_throwTargetAssist = GetPrivateProfileIntA("Input", "ThrowTargetAssist", 1, chosenIni) != 0;
@@ -4452,6 +4445,7 @@ static const char* RoleSideName(int role) {
     return g_handed.Current().Controller(unsigned(role))==d2vr_handed::RightController ? "right" : "left";
 }
 static d2vr_settings::Panel g_vrSettings;
+static bool ReadCalibrationGaze(txeye::Device&,txvr::Calibration::Ray&,XrPosef&);
 #include "vr_settings_config.inl"
 static d2vr_settings::ToggleAction g_vrSettingsToggle;
 d2vr_input::RecenterModeChord g_recenterChord;
@@ -5085,6 +5079,14 @@ static void PublishAdaptiveTriggers(const XINPUT_GAMEPAD* gp, bool focused) {
 
 #include "weapon_wheel_input.inl"
 #include "eye_gaze.inl"
+static bool ReadCalibrationGaze(txeye::Device& device,txvr::Calibration::Ray& measured,XrPosef& head) {
+    XrVector3f d{};
+    if(g_simulatorGaze || !g_haveViews || !g_trackedFrame.renderTrackingValid ||
+       !LatestGaze(d,nullptr,&device))return false;
+    head=HeadCenterPose(g_eyePose[0],g_eyePose[1]);
+    measured={d.x,d.y,d.z};
+    return true;
+}
 #ifdef D2VR_MATCHED_CAPTURE
 #include "native_flash_cursor.inl"
 #endif
