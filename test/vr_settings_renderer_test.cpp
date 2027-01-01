@@ -213,14 +213,15 @@ int main(){
     Reset();CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
     destroyResult=XR_ERROR_RUNTIME_FAILURE;g_vrSettingsRenderer.Reset();CHECK(g_vrSettingsRenderer.chain!=XR_NULL_HANDLE);
     destroyResult=XR_SUCCESS;g_vrSettingsRenderer.Reset();CHECK(!g_vrSettingsRenderer.chain);
-    for(bool polish:{false,true})for(unsigned page:{4u,5u}){
+    for(bool polish:{false,true})for(unsigned page:{4u,5u,6u}){
         Reset();auto& o=g_vrSettings.Options();o.polishText=polish;o.page=page;++o.revision;
         CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
         if(page==4) {
             const auto* px=static_cast<const uint32_t*>(g_vrSettingsRenderer.pixels);
             CHECK(px[171*640+562]==o.dot.pixel(8,8));
         }
-        SaveBitmap(polish?(page==4?"aim-pl.bmp":"wizard-pl.bmp"):(page==4?"aim-en.bmp":"wizard-en.bmp"));
+        if(page==6)SaveBitmap(polish?"hands-pl.bmp":"hands-en.bmp");
+        else SaveBitmap(polish?(page==4?"aim-pl.bmp":"wizard-pl.bmp"):(page==4?"aim-en.bmp":"wizard-en.bmp"));
     }
     // Exercise actual TextOut calls for every page and language, including errors.
     for(bool polish:{false,true})for(unsigned page=0;page<3;++page) {

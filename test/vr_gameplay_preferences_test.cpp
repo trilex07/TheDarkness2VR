@@ -45,6 +45,19 @@ int main(){
     {
         auto& o=g_vrSettings.Options();
         using F=Preferences::Feedback;
+        o.fitRole=1;o.fitRow=3;ApplyVrSettingsAction(Action::FitPlus);
+        o.fitRole=0;o.fitRow=2;ApplyVrSettingsAction(Action::FitMinus);
+        o.fitRow=5;ApplyVrSettingsAction(Action::FitMinus);
+        o={};LoadVrPreferences(g_activeIni);
+        CHECK(o.fit.role[0].forward==-1 && o.fit.role[1].pitch==1 && o.fit.support==75);
+        CHECK(d2vr_fit::snapshot().role[0].pitch==0);
+        o.fitRow=0;
+        for(int i=0;i<12;i++)ApplyVrSettingsAction(Action::FitPlus);
+        CHECK(o.fit.role[1].right==10);
+        ApplyVrSettingsAction(Action::FitReset);
+        CHECK(d2vr_fit::snapshot().role[1].pitch==0 && d2vr_fit::snapshot().support==100);
+        CHECK(d2vr_fit::parse("1,1,1,1,1,1,1,1,1,1,25x").support==100);
+        CHECK(d2vr_fit::parse("1,1,1,1,1,1,1,1,1,1,25").support==25);
         ApplyVrSettingsAction(Action::DotColor);ApplyVrSettingsAction(Action::DotSize);ApplyVrSettingsAction(Action::DotBrightness);
         o={};LoadVrPreferences(g_activeIni);
         CHECK(o.dot.size==2 && o.dot.color==1 && o.dot.brightness==2);

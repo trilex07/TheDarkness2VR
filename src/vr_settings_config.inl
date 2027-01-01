@@ -36,6 +36,10 @@ static void LoadVrPreferences(const char* ini) {
     const unsigned legacyLaser=GetPrivateProfileIntA("VRSettings","WeaponLaser",0,ini)!=0;
     o.weaponLaser=GetPrivateProfileIntA("VRSettings","AimIndicator",legacyLaser,ini);
     if(o.weaponLaser>2)o.weaponLaser=0;
+    char fitLine[128]{};
+    GetPrivateProfileStringA("VRSettings","HandFitV1","",fitLine,sizeof fitLine,ini);
+    o.fit=d2vr_fit::parse(fitLine);
+    d2vr_fit::publish(o.fit);
     o.dot.size=GetPrivateProfileIntA("VRSettings","DotSize",1,ini);
     o.dot.brightness=GetPrivateProfileIntA("VRSettings","DotBrightness",1,ini);
     o.dot.color=GetPrivateProfileIntA("VRSettings","DotColor",0,ini);
@@ -100,6 +104,25 @@ static void ApplyVrSettingsAction(d2vr_settings::Action action) {
     if(action==Action::None)return;
     auto& o=g_vrSettings.Options();const auto previous=o;bool ok=true;
     switch(action) {
+    case Action::FitReset:
+    case Action::FitPlus:
+    case Action::FitMinus: {
+        if(action==Action::FitReset)o.fit={};
+        else {
+            auto& t=o.fit.role[o.fitRole];
+            int* field[]={&t.right,&t.up,&t.forward,&t.pitch,&t.yaw,&o.fit.support};
+            const int step=action==Action::FitPlus?1:-1;
+            *field[o.fitRow]+=step*(o.fitRow==5?25:1);
+            if(!o.fit.valid()){o.fit=previous.fit;return;}
+        }
+        const auto& a=o.fit.role[0];const auto& b=o.fit.role[1];
+        char line[128];
+        sprintf_s(line,"%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",a.right,a.up,a.forward,a.pitch,a.yaw,
+            b.right,b.up,b.forward,b.pitch,b.yaw,o.fit.support);
+        ok=g_activeIni[0] && WritePrivateProfileStringA("VRSettings","HandFitV1",line,g_activeIni)!=FALSE;
+        if(ok)d2vr_fit::publish(o.fit);
+        break;
+    }
     case Action::DotSize:o.dot.size=(o.dot.size+1)%4;ok=VrWrite("DotSize",o.dot.size);break;
     case Action::DotBrightness:o.dot.brightness=(o.dot.brightness+1)%3;ok=VrWrite("DotBrightness",o.dot.brightness);break;
     case Action::DotColor:o.dot.color=(o.dot.color+1)%4;ok=VrWrite("DotColor",o.dot.color);break;

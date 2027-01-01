@@ -105,6 +105,24 @@ struct VrSettingsRenderer {
         };
         if(entry) {
             if(!Text(210,24,L"VR settings"))return false;
+        } else if(options.page==6) {
+            if(!button(FitRole,options.fitRole?tr(L"R\u0119ka: g\u0142\u00f3wna  /  zmie\u0144",L"Hand: primary  /  switch"):
+                    tr(L"R\u0119ka: druga  /  zmie\u0144",L"Hand: secondary  /  switch"),true) ||
+               !button(FitReset,tr(L"Zeruj obie",L"Reset both")) ||
+               !button(FitBack,tr(L"Powr\u00f3t",L"Back")))return false;
+            const auto& t=options.fit.role[options.fitRole];
+            const int values[]={t.right,t.up,t.forward,t.pitch,t.yaw,options.fit.support};
+            const wchar_t* labels[]={tr(L"W prawo",L"Right"),tr(L"W g\u00f3r\u0119",L"Up"),tr(L"Do przodu",L"Forward"),
+                tr(L"Lufa w g\u00f3r\u0119",L"Muzzle up"),tr(L"Lufa w prawo",L"Muzzle right"),
+                tr(L"Wp\u0142yw drugiej r\u0119ki",L"Support hand influence")};
+            for(unsigned row=0;row<6;++row) {
+                const auto left=FitStep(row,false);
+                wchar_t text[88];
+                swprintf_s(text,row==5?L"%s: %d%%":row<3?L"%s: %+d cm":L"%s: %+d\u00b0",labels[row],values[row]);
+                if(!button(left,L"    -") || !button(FitStep(row,true),L"    +") || !Text(135,left.y+5,text))return false;
+            }
+            if(!SmallText(24,326,options.failed?tr(L"B\u0142\u0105d zapisu",L"Could not save settings"):
+                tr(L"K\u0105ty dotycz\u0105 broni. Wp\u0142yw drugiej r\u0119ki jest wsp\u00f3lny.",L"Angles affect firearms. Support influence applies to both hands.")))return false;
         } else if(options.page==5) {
             wchar_t message[120]{};
             swprintf_s(message,tr(L"%u/5  Patrz na punkt i kliknij go kontrolerem.",L"%u/5  Look at the dot and click it with your controller."),options.calibration.count+1);
@@ -182,7 +200,7 @@ struct VrSettingsRenderer {
                     options.feedback==F::Saved?tr(L"Zapisano korekt\u0119",L"Gaze trim saved"):
                     options.feedback==F::Reset?tr(L"Wyzerowano korekt\u0119",L"Gaze trim reset"):
                     tr(L"Wybierz punkt w Sterowaniu.",L"Select Dot in Controls to see it in game.");
-                if(!SmallText(24,322,msg))return false;
+                if(!SmallText(24,328,msg) || !button(FitEntry,tr(L"D\u0142onie",L"Hands")))return false;
             } else {
                 const auto tc=d2vr_txfg::LoadLive();
                 const Rect r0=OptSettingRect(0),r1=OptSettingRect(1),r2=OptSettingRect(2);

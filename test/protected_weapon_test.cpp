@@ -237,6 +237,22 @@ int main(int argc,char** argv) {
         CHECK(!ResolveProtectedWeaponFire(fires[slot],inventory+0xB0+12*slot,shot));
         CHECK(!CopyProtectedWeaponHandPose(Ptr(camera),1-slot,pose));
     }
+    for(unsigned slot=0;slot<2;++slot) {
+        Reset();CHECK(CaptureNativeGameplay(camera));
+        txvr::hands::Profile p{};
+        p.role[1-slot]={3,-2,4,10,-8};
+        d2vr_fit::publish(p);
+        float model[16],shot[16],stock[16];XrPosef grip{};
+        CHECK(ResolveProtectedWeaponModel(reinterpret_cast<float*>(models[slot]+0x140),model));
+        CHECK(ResolveProtectedWeaponFire(fires[slot],inventory+0xB0+12*slot,shot));
+        CHECK(!memcmp(model,shot,64));
+        CHECK(CopyProtectedWeaponHandPose(Ptr(camera),1-slot,grip));
+        const auto expected=txvr::hands::adjusted(g_hands[1-slot].aim,p.role[1-slot],true);
+        CHECK(!memcmp(&grip,&expected,sizeof(grip)));
+        d2vr_fit::publish({});
+        CHECK(ResolveProtectedWeaponFire(fires[slot],inventory+0xB0+12*slot,stock));
+        CHECK(memcmp(stock,shot,64)!=0);
+    }
     // Live secondary gun: +12C is empty, while the reciprocal fire action is
     // still owned. Its ray must follow LEFT aim even if right tracking is lost.
     for(unsigned slot=0;slot<2;++slot)for(unsigned missing=0;missing<3;++missing) {

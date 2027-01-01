@@ -5432,11 +5432,8 @@ bool SyncOpenXRGamepad(XINPUT_STATE* out) {
         static bool swallowLeftGrip=false;
         if(!g_hands[0].gripValid || g_hands[0].squeeze<.35f)swallowLeftGrip=false;
         else if(supportContext && !swallowLeftGrip && g_hands[0].squeeze>.65f) {
-            const auto& a=g_hands[0].grip.position;const auto& b=g_hands[1].aim.position;
-            const float dx=a.x-b.x,dy=a.y-b.y,dz=a.z-b.z;
             XrPosef supported{};
-            swallowLeftGrip=dx*dx+dy*dy+dz*dz<.50f*.50f &&
-                d2vr_twohand::Pose(g_hands[1].aim,a,supported);
+            swallowLeftGrip=d2vr_fit::support(g_hands[1].aim,g_hands[0].grip,supported,true);
         }
         InterlockedExchange(&g_twoHandSupportIntent,swallowLeftGrip && supportContext?1:0);
         supportOwnsLeftGrip=swallowLeftGrip; // full latch, even after supportContext drops

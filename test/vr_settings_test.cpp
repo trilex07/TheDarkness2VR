@@ -80,6 +80,14 @@ int main(){
         AimAt(settings,x,y,1);return settings.InputSettings(aim);
     };
     CHECK(click(260,30)==Action::None && settings.Options().page==4);
+    CHECK(click(390,300)==Action::None && settings.Options().page==6);
+    CHECK(click(120,25)==Action::None && settings.Options().fitRole==0);
+    for(unsigned i=0;i<6;++i) {
+        CHECK(click(45,80+int(i)*42)==Action::FitMinus && settings.Options().fitRow==i);
+        CHECK(click(570,80+int(i)*42)==Action::FitPlus && settings.Options().fitRow==i);
+    }
+    CHECK(click(395,30)==Action::FitReset);
+    CHECK(click(530,30)==Action::None && settings.Options().page==4);
     CHECK(click(80,135)==Action::DotSize);
     CHECK(click(80,166)==Action::DotBrightness);
     CHECK(click(80,204)==Action::DotColor);

@@ -13,7 +13,7 @@ Slice '    float lx = 0, ly = 0, rx = 0, ry = 0, lt = 0, rt = 0;' '    // Menu i
 Slice 'static WORD GestureButtons(const XINPUT_GAMEPAD& gp) {' 'static XrVector3f HeadRelativeTentacleStroke(' 'actual_gesture_buttons.inl'
 $vs=& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 $vc=Join-Path $vs 'VC/Auxiliary/Build/vcvarsall.bat'
-$sdk=if($env:OPENXR_SDK){$env:OPENXR_SDK}else{'C:/openxr-sdk'}
+$sdk=if($env:OPENXR_SDK){$env:OPENXR_SDK}else{Join-Path $HOME 'openxr-sdk'}
 $test=Join-Path $here 'vr_handedness_test.cpp'
 Push-Location $OutputDir
 try {

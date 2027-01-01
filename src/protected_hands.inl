@@ -1,3 +1,4 @@
+#include "hand_fit.h"
 #ifdef D2VR_MATCHED_CAPTURE
 static d2vr_native_view::InstanceTable g_protectedHandsTable;
 static bool g_protectedHandsPrivateReady=false;
@@ -44,7 +45,7 @@ static void PublishProtectedHandPoses() {
             // Mixing grip-space human sockets with aim-space guns separates
             // the visible grip even when both controller poses are valid.
             for(unsigned hand=0;hand<2;++hand)if(g_hands[hand].gripValid) {
-                XrPosef grip=g_hands[hand].grip;
+                XrPosef grip=d2vr_fit::pose(hand,g_hands[hand].grip,false);
                 CopyProtectedWeaponHandPose(owner.camera,hand,grip);
                 const float hq[4]={grip.orientation.x,grip.orientation.y,grip.orientation.z,grip.orientation.w};
                 const float hp[3]={grip.position.x,grip.position.y,grip.position.z};

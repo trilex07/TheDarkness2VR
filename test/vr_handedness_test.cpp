@@ -60,6 +60,8 @@ static void LocateTrackedHands(){ // role lookup itself: located_hand_velocity_t
     for(unsigned r=0;r<2;++r){g_hands[r].squeeze=physicalSqueeze[map.Controller(r)];g_hands[r].grip.position=physicalPosition[map.Controller(r)];}
 }
 static bool g_in3DGameplayMode=true;
+static struct {bool open=false;} g_wheelGate;
+static bool g_waitForWheelNeutral=false;
 static std::atomic<bool> g_nativeMenuPadActive{false};
 static bool NativeMenuPresentationActive(){return false;}
 static unsigned NativeActionMovies(){return 0;}
@@ -159,6 +161,11 @@ int main(){
         device={};(m.TurnStick()?device.rightX:device.leftX)=1;
         physicalSqueeze[m.Controller(OffHand)]=1;p=Read();
         CHECK(p.gp.wButtons==XINPUT_GAMEPAD_DPAD_RIGHT && !p.gp.sThumbRX);
+        g_wheelGate.open=true;p=Read();
+        CHECK(!p.gp.wButtons && p.gp.sThumbRX==StickShort(1));
+        g_wheelGate.open=false;g_waitForWheelNeutral=true;p=Read();
+        CHECK(!p.gp.wButtons && p.gp.sThumbRX==StickShort(1));
+        g_waitForWheelNeutral=false;
         physicalSqueeze[0]=physicalSqueeze[1]=0;physicalSqueeze[m.Controller(WeaponHand)]=1;
         device={};device.down[m.leftHanded?FaceY:FaceB]=true;comboKey=nullptr;p=Read();
         CHECK(p.gp.wButtons==XINPUT_GAMEPAD_DPAD_UP && !p.circle && comboKey && !strcmp(comboKey,"ComboR1Circle"));

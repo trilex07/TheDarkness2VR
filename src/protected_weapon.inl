@@ -1,3 +1,4 @@
+#include "hand_fit.h"
 #ifdef D2VR_MATCHED_CAPTURE
 #include "native_weapon_bridge.h"
 #include "psvr2/ShotEvents.h"
@@ -96,7 +97,7 @@ static bool ProtectedSupportedPose(DWORD camera,void* gun,XrPosef& pose) {
        !CopyNativeGameplay(owner) || owner.camera!=camera || owner.offHandEquipped ||
        owner.grab!=d2vr_input::GrabFeedback::Empty || owner.alternateHeldTarget ||
        !ProtectedTwoHandSupportOwner(camera,&equipped) || equipped!=gun)return false;
-    return d2vr_twohand::Pose(g_hands[1].aim,g_hands[0].grip.position,pose);
+    return d2vr_fit::support(g_hands[1].aim,g_hands[0].grip,pose);
 }
 // Called only from the digest-pinned private consumer. Native RNG, seed,
 // pellet count, damage and collision execute unchanged; narrow the cone only
@@ -144,7 +145,7 @@ static bool ResolveProtectedWeapon(void* model,void* fire,void* weaponRef,float*
             if(stage)*stage=7+slot*16; // active controller tracking/scale
             if(!g_hands[hand].aimValid || !std::isfinite(g_gameUnitsPerMeter) ||
                g_gameUnitsPerMeter<.01f || g_gameUnitsPerMeter>5000.f)return false;
-            const auto& ref=g_headGeometryReference;auto aim=g_hands[hand].aim;
+            const auto& ref=g_headGeometryReference;auto aim=d2vr_fit::pose(hand,g_hands[hand].aim,true);
             if(hand==1)ProtectedSupportedPose(owner.camera,gun,aim);
             const float rq[4]={ref.orientation.x,ref.orientation.y,ref.orientation.z,ref.orientation.w};
             const float rp[3]={ref.position.x,ref.position.y,ref.position.z};
@@ -175,7 +176,7 @@ static bool CopyProtectedWeaponHandPose(DWORD camera,unsigned hand,XrPosef& pose
     // admits nor writes the optional (possibly unknown) model instance.
     if(!ProtectedWeaponOwner(reinterpret_cast<void*>(camera),1-hand,gun,model,fire) ||
        !ProtectedWeaponFireOwned(fire))return false;
-    pose=g_hands[hand].aim;
+    pose=d2vr_fit::pose(hand,g_hands[hand].aim,true);
     if(hand==1)ProtectedSupportedPose(camera,gun,pose);
     return true;
 }
