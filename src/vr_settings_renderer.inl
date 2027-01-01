@@ -100,11 +100,27 @@ struct VrSettingsRenderer {
         if(!Fill({0,0,Width,Height},RGB(16,24,36)))return false;
         auto button=[&](Rect r,const wchar_t* name,bool selected=false) {
             const bool hover=pointer.visible && r.Contains(px,py);
-            return Fill(r,hover?RGB(40,110,145):selected?RGB(28,82,100):RGB(42,50,66)) &&
-                Text(r.x+12,r.y+(r.h-24)/2,name);
+            if(!Fill(r,hover?RGB(40,110,145):selected?RGB(28,82,100):RGB(42,50,66)))return false;
+            SIZE size{};
+            if(!GetTextExtentPoint32W(dc,name,int(wcslen(name)),&size))return false;
+            if(size.cx>r.w-16)return SmallText(r.x+8,r.y+(r.h-16)/2,name);
+            return Text(r.x+12,r.y+(r.h-24)/2,name);
         };
         if(entry) {
             if(!Text(210,24,L"VR settings"))return false;
+        } else if(options.page==9) {
+            using Style=txvr::interaction::ThrowMode;
+            const auto style=options.throwStyle;
+            if(!Text(24,18,tr(L"Rzucanie przedmiotami",L"Throwing objects")) || !button(FitBack,tr(L"Powr\u00f3t",L"Back")) ||
+               !button(HolsterToggle,style==Style::Motion?tr(L"Kierunek: ruch r\u0119ki",L"Direction: Swing"):
+                   style==Style::Aim?tr(L"Kierunek: celowanie",L"Direction: Aim"):tr(L"Kierunek: domy\u015blny",L"Direction: Default"),style!=Style::Game) ||
+               !SmallText(24,134,tr(L"Chwy\u0107 przedmiot mack\u0105. Wykonaj zamach i pu\u015b\u0107 chwyt.",L"Grab an object with the tentacle. Swing and release the grip.")) ||
+               !SmallText(24,174,tr(L"Domy\u015blny: u\u017cyj obecnych ustawie\u0144 wspomagania.",L"Default uses your current aim assistance settings.")) ||
+               !SmallText(24,200,tr(L"Celowanie: rzut tam, gdzie celujesz przy puszczeniu.",L"Aim follows your aiming direction at release.")) ||
+               !SmallText(24,226,tr(L"Ruch r\u0119ki: rzut zgodnie z kierunkiem zamachu.",L"Swing follows the direction of your hand movement.")) ||
+               !SmallText(24,266,tr(L"Oba dodatkowe tryby wy\u0142\u0105czaj\u0105 przyci\u0105ganie do celu.",L"Aim and Swing disable automatic target selection.")) ||
+               !SmallText(24,308,options.failed?tr(L"B\u0142\u0105d zapisu",L"Could not save settings"):
+                   tr(L"Bez zmian dla wrog\u00f3w, rzutu przyciskiem i kr\u00f3tkiego klikni\u0119cia.",L"Enemies, button throws and tap throws are unchanged.")))return false;
         } else if(options.page==8) {
             using Mode=txvr::reload::Mode;
             const auto mode=options.physicalReload;
@@ -227,7 +243,7 @@ struct VrSettingsRenderer {
                     options.feedback==F::Saved?tr(L"Zapisano korekt\u0119",L"Gaze trim saved"):
                     options.feedback==F::Reset?tr(L"Wyzerowano korekt\u0119",L"Gaze trim reset"):
                     tr(L"Wybierz punkt w Sterowaniu.",L"Select Dot in Controls to see it in game.");
-                if(!button(ReloadEntry,tr(L"Prze\u0142aduj",L"Reload")) ||
+                if(!button(ThrowEntry,tr(L"Rzuty",L"Throws")) || !button(ReloadEntry,tr(L"Prze\u0142aduj",L"Reload")) ||
                    !button(HolsterEntry,tr(L"Kabury",L"Holsters")) ||
                    !SmallText(24,341,msg) || !button(FitEntry,tr(L"D\u0142onie",L"Hands")))return false;
             } else {

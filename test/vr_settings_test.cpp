@@ -86,7 +86,10 @@ int main(){
     CHECK(click(80,300)==Action::None && settings.Options().page==7);
     CHECK(click(500,95)==Action::HolsterMode);
     CHECK(click(530,30)==Action::None && settings.Options().page==4);
-    CHECK(click(390,300)==Action::None && settings.Options().page==6);
+    CHECK(click(410,300)==Action::None && settings.Options().page==9);
+    CHECK(click(500,95)==Action::ThrowStyle);
+    CHECK(click(530,30)==Action::None && settings.Options().page==4);
+    CHECK(click(310,300)==Action::None && settings.Options().page==6);
     CHECK(click(120,25)==Action::None && settings.Options().fitRole==0);
     for(unsigned i=0;i<6;++i) {
         CHECK(click(45,80+int(i)*42)==Action::FitMinus && settings.Options().fitRow==i);

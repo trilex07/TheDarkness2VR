@@ -45,6 +45,11 @@ int main(){
     {
         auto& o=g_vrSettings.Options();
         using F=Preferences::Feedback;
+        CHECK(o.throwStyle==txvr::interaction::ThrowMode::Game);
+        for(unsigned style:{1u,2u,0u}) {
+            ApplyVrSettingsAction(Action::ThrowStyle);
+            o={};LoadVrPreferences(g_activeIni);CHECK(unsigned(o.throwStyle)==style);
+        }
         CHECK(o.physicalReload==txvr::reload::Mode::Off);
         for(unsigned mode:{1u,2u,0u}) {
             ApplyVrSettingsAction(Action::ReloadMode);

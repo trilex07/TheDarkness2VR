@@ -18,6 +18,8 @@ static bool g_protectedLeftThrow=true,g_protectedLeftAim=true,g_protectedGesture
 static bool g_deferredGripRetry=false;
 static bool g_tentacleButtonThrow=false,g_tentacleTapThrow=false;
 static d2vr_input::GripRetryContext retryContext{true};
+#include "../src/txvr_interaction.h"
+static struct Settings {txvr::interaction::ThrowMode throwStyle{}; Settings& Options(){return *this;}} g_vrSettings;
 static bool g_throwSolverFailElevation=false;
 static bool g_imagePreservingInput=true,g_protectedThrowPrivateReady=true,g_haveViews=true,g_in3DGameplayMode=true;
 static bool g_headGeometry=true,g_headGeometryReferenceValid=true,g_nativeLeftAim=false,g_nativeThrowInstalled=false;
@@ -90,6 +92,7 @@ static SRWLOCK g_nativeThrowLock=SRWLOCK_INIT;
 #include "d2vr_protected_throw_under_test.inl"
 #undef GetTickCount64
 static void Reset() {
+    g_vrSettings={};
     g_deferredGripRetry=false;retryContext={true};
     g_tentacleButtonThrow=g_tentacleTapThrow=false;
     freshSample=true;
@@ -423,6 +426,12 @@ static void TargetCases() {
     g_throwTargetTypeCheck=reinterpret_cast<ThrowTargetTypeCheck>(FakeType);
     g_throwTargetFilter=reinterpret_cast<ThrowTargetFilter>(FakeFilter);
     void* result=nullptr;targetFound=true;
+    g_nativeThrowToken.manualObject=true;
+    QueryThrowTarget(fire,nullptr,&result,nullptr,45,100,1,nullptr,1);
+    CHECK(!queryScoped && !g_nativeThrowToken.targetSelected);
+    MarkThrowTargetTrajectory(fire,1);
+    CHECK(!g_nativeThrowToken.targetApplied);
+    g_nativeThrowToken.manualObject=false;
     QueryThrowTarget(fire,nullptr,&result,nullptr,45,100,1,nullptr,1);
     CHECK(queryScoped && !g_throwTargetScope && g_nativeThrowToken.targetSelected);
     { // a candidate outside the configured cone must not capture the throw
@@ -750,6 +759,21 @@ int main(int argc,char** argv) {
     Reset();g_hands[0].aimValid=true;g_throwAimAssist=1;
     PublishNativeThrow(true,false,true,{2,0,0},{1,0,0},true);
     CHECK(std::fabs(g_nativeThrowToken.direction[0])<1e-5f && g_nativeThrowToken.direction[2]>.999f);
+    for(int style=1;style<=2;++style) {
+        Reset();g_throwTargetAssist=g_throwStrokeFallback=testGaze=g_gazeThrow=true;
+        g_vrSettings.throwStyle=txvr::interaction::ThrowMode(style);
+        PublishNativeThrow(true,false,true,{2,0,0},{1,0,0},true);
+        CHECK(g_nativeThrowToken.manualObject);
+        g_vrSettings={}; // direction belongs to the release, not to the subsequent frame
+        float v[4]={3,4,0,.25f};
+        CHECK(ResolveProtectedThrowVelocity(fire,v));
+        CHECK(std::fabs(v[style==1?2:0]-5)<1e-5f && v[3]==.25f);
+        CHECK(!ResolveProtectedThrowVelocity(fire,v));
+    }
+    Reset();g_throwTargetAssist=false;g_throwAimAssist=.5f;
+    g_vrSettings.throwStyle=txvr::interaction::ThrowMode::Aim;
+    PublishNativeThrow(true,false,true,{2,0,0},{-1,0,0},true);
+    CHECK(g_nativeThrowToken.manualObject && g_nativeThrowToken.direction[0]<-.99f);
     TrajectoryCases();
     TargetCases();
     Reset();g_hands[0].aim.position={.2f,.4f,-.1f};Arm();

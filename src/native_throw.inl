@@ -9,6 +9,7 @@ struct NativeThrowToken {
     ULONGLONG until=0,sequence=0;
     DWORD camera=0,inventory=0,fire=0,entity=0,character=0;
     bool targetSelected=false,targetApplied=false;
+    bool manualObject=false;
     bool buttonThrow=false;
     bool targetSolverFailed=false,swingElevationValid=false;
     float swingElevation=0; // normalized measured stroke Y; dimensionless
@@ -105,12 +106,23 @@ static void PublishNativeThrow(bool context,bool newGrab,bool requested,d2vr_inp
         ((tapThrow || g_hands[0].aimValid) && std::isfinite(aimLength) && aimLength>=.5f && aimLength<=1.5f) :
         d2vr_input::ThrowDirection(velocity,aim,assist,direction);
     if(direct && directionValid)direction={aim.x/aimLength,aim.y/aimLength,aim.z/aimLength};
+    // Opposite aim and swing can cancel in the configured blend. An explicit
+    // object mode uses one source, so it remains valid even in that case.
+    const auto style=g_vrSettings.Options().throwStyle;
+    const bool manualCandidate=!direct && style!=txvr::interaction::ThrowMode::Game;
     const bool enabled=protectedPath ? ProtectedThrowAvailable() : (g_nativeLeftAim && g_nativeThrowInstalled);
-    if(enabled && directionValid &&
+    if(enabled && (directionValid || manualCandidate) &&
        CopyNativeGameplay(sample) && sample.grabFire && sample.grabEntity &&
        NativeThrowFireOwnerMatches((void*)sample.camera,sample.inventory,(void*)sample.grabFire,0xFFC7C0,protectedPath) &&
        ReadNativeThrowTarget((void*)sample.grabFire,sample.grabEntity,protectedPath,character) &&
        sample.alternateHeldTarget==(character!=0) && (!direct || !character)) {
+        const auto release=txvr::interaction::choose(style,
+            !character,!direct,{velocity.x,velocity.y,velocity.z},{aim.x,aim.y,aim.z});
+        if(!directionValid && !release){ResetNativeThrow();return;}
+        if(release) {
+            token.manualObject=true;
+            direction={release.direction.x,release.direction.y,release.direction.z};
+        }
         const auto& q=g_headGeometryReference.orientation;
         const XrQuaternionf inverse={-q.x,-q.y,-q.z,q.w};
         const auto v=RotVec(inverse,direction.x,direction.y,direction.z);
@@ -154,9 +166,9 @@ static bool TryNativeThrowVelocity(void* self,float velocity[4],DWORD cameraVT=0
     if(!CopyNativeGameplay(sample) || sample.camera!=token.camera || sample.inventory!=token.inventory) return false;
     __declspec(align(16)) float ray[16];
     float original[4],speed=0;
-    const bool solverElevation=g_throwSolverFailElevation && token.targetSolverFailed &&
+    const bool solverElevation=!token.manualObject && g_throwSolverFailElevation && token.targetSolverFailed &&
         !token.targetApplied && token.swingElevationValid;
-    const bool swingFallback=g_throwStrokeFallback && !token.buttonThrow && g_throwTargetAssist && !token.targetApplied && !solverElevation;
+    const bool swingFallback=!token.manualObject && g_throwStrokeFallback && !token.buttonThrow && g_throwTargetAssist && !token.targetApplied && !solverElevation;
     const float* releaseDirection=swingFallback ? token.swingDirection : token.direction;
     __try {
         if(!NativeThrowFireOwnerMatches((void*)token.camera,token.inventory,self,cameraVT,protectedPath))return false;
@@ -197,7 +209,7 @@ static bool TryNativeThrowVelocity(void* self,float velocity[4],DWORD cameraVT=0
     } __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
     Log("[NativeThrow] APPLIED request=%llu entity=%p character=%p stockVelocity=(%.3f,%.3f,%.3f) swingVelocity=(%.3f,%.3f,%.3f) nativeSpeed=%.3f route=%s",
         token.sequence,(void*)token.entity,(void*)token.character,original[0],original[1],original[2],velocity[0],velocity[1],velocity[2],speed,
-        token.buttonThrow ? "button-aim" : token.targetApplied ? "target" : swingFallback ? "stroke" : solverElevation ? "solver-elevation" : "configured");
+        token.manualObject ? "manual-object" : token.buttonThrow ? "button-aim" : token.targetApplied ? "target" : swingFallback ? "stroke" : solverElevation ? "solver-elevation" : "configured");
     return true;
 }
 static int NativeThrowCompareChecked(void* fire,float* velocity,const float* zero,float tolerance,DWORD cameraVT) {

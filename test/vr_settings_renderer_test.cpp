@@ -213,11 +213,11 @@ int main(){
     Reset();CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
     destroyResult=XR_ERROR_RUNTIME_FAILURE;g_vrSettingsRenderer.Reset();CHECK(g_vrSettingsRenderer.chain!=XR_NULL_HANDLE);
     destroyResult=XR_SUCCESS;g_vrSettingsRenderer.Reset();CHECK(!g_vrSettingsRenderer.chain);
-    for(bool polish:{false,true})for(unsigned page:{4u,5u,6u,7u,8u}){
+    for(bool polish:{false,true})for(unsigned page:{4u,5u,6u,7u,8u,9u}){
         Reset();auto& o=g_vrSettings.Options();o.polishText=polish;o.page=page;++o.revision;
         drawnText.clear();CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
-        const wchar_t* en[]={L"Calibrate gaze",L"Look at the dot",L"Support hand influence",L"Reach with your primary hand",L"Physical reload"};
-        const wchar_t* pl[]={L"Kalibruj wzrok",L"Patrz na punkt",L"Wp\u0142yw drugiej",L"Si\u0119gnij",L"Prze\u0142adowanie"};
+        const wchar_t* en[]={L"Calibrate gaze",L"Look at the dot",L"Support hand influence",L"Reach with your primary hand",L"Physical reload",L"Throwing objects"};
+        const wchar_t* pl[]={L"Kalibruj wzrok",L"Patrz na punkt",L"Wp\u0142yw drugiej",L"Si\u0119gnij",L"Prze\u0142adowanie",L"Rzucanie przedmiotami"};
         auto contains=[&](const wchar_t* label){
             for(const auto& text:drawnText)if(text.find(label)!=std::wstring::npos)return true;
             return false;
@@ -228,7 +228,8 @@ int main(){
             const auto* px=static_cast<const uint32_t*>(g_vrSettingsRenderer.pixels);
             CHECK(px[171*640+562]==o.dot.pixel(8,8));
         }
-        if(page==8)SaveBitmap(polish?"reload-pl.bmp":"reload-en.bmp");
+        if(page==9)SaveBitmap(polish?"throws-pl.bmp":"throws-en.bmp");
+        else if(page==8)SaveBitmap(polish?"reload-pl.bmp":"reload-en.bmp");
         else if(page==7)SaveBitmap(polish?"holsters-pl.bmp":"holsters-en.bmp");
         else if(page==6)SaveBitmap(polish?"hands-pl.bmp":"hands-en.bmp");
         else SaveBitmap(polish?(page==4?"aim-pl.bmp":"wizard-pl.bmp"):(page==4?"aim-en.bmp":"wizard-en.bmp"));
