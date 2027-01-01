@@ -6,6 +6,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include "tx_eye.h"
 #include "shared_reader_fence.h"
 #include <delayimp.h>
 #include <shlobj.h>
@@ -4795,7 +4796,7 @@ bool InitXrGamepadActions() {
     XrSessionActionSetsAttachInfo attach{ XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO };
     attach.countActionSets = 1;
     attach.actionSets = &g_padActionSet;
-    if (XR_FAILED(xrAttachSessionActionSets(g_xrSession, &attach))) return false;
+    if (XR_FAILED((txeye::bind(g_xrSession, &attach), xrAttachSessionActionSets(g_xrSession, &attach)))) return false;
 
     g_padActionsReady = true;
     Log("OpenXR gamepad actions attached (VR controllers -> XInput port 0)");
@@ -6159,7 +6160,7 @@ bool InitXR() {
             ici.applicationInfo.apiVersion = v;
             ici.enabledExtensionCount = extCount;
             ici.enabledExtensionNames = exts;
-            r = xrCreateInstance(&ici, &g_xrInstance);
+            r = txeye::create(xrGetInstanceProcAddr, xrCreateInstance, &ici, &g_xrInstance, g_eyeTrackingEnabled && !g_simulatorGaze);
             if (XR_SUCCEEDED(r)) {g_displayRefresh.Enable(enableRefresh);break;}
         }
         if(XR_SUCCEEDED(r))break;
@@ -8125,6 +8126,7 @@ static void BeginTrackedFrame() {
     li.space = g_xrSpace;
     XrViewState vs{ XR_TYPE_VIEW_STATE };
     uint32_t count = 0;
+    txeye::sample(g_xrSession, li.displayTime);
     const XrResult located = xrLocateViews(g_xrSession, &li, &vs, 2, &count, views);
     g_trackedFrame.flags = vs.viewStateFlags;
     const XrViewStateFlags required = XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT;

@@ -13,6 +13,7 @@ struct VrSettingsRenderer {
     int drawnMode=-1,drawnX=-1,drawnY=-1;
     int drawnToggleKey=-1;
     uint64_t drawnPreferences=0;bool drawnEntry=false;
+    const char* drawnTracking=nullptr;
     bool drawnPointer=false;
     HDC dc=nullptr;
     HBITMAP bitmap=nullptr;
@@ -94,7 +95,7 @@ struct VrSettingsRenderer {
         const int px=pointer.visible?std::clamp(pointer.hit.x,0,Width-1):-1;
         const int py=pointer.visible?std::clamp(pointer.hit.y,0,Height-1):-1;
         const bool entry=g_vrSettings.Entry();
-        if(revision && drawnPreferences==options.revision && drawnEntry==entry &&
+        if(revision && drawnTracking==txeye::status() && drawnPreferences==options.revision && drawnEntry==entry &&
            drawnPointer==pointer.visible && drawnX==px && drawnY==py)return true;
         if(!Fill({0,0,Width,Height},RGB(16,24,36)))return false;
         auto button=[&](Rect r,const wchar_t* name,bool selected=false) {
@@ -181,18 +182,19 @@ struct VrSettingsRenderer {
                     tc.frameGenMode==d2vr_txfg::FgAuto?tr(L"Auto (czeka)",L"Auto (idle)"):
                     tc.frameGenMode==d2vr_txfg::FgFixed?L"Fixed":tr(L"WY\u0141.",L"OFF"),dText);
                 if(!Text(24,240,label))return false;
+                if(*txeye::status() && !SmallText(28,263,txeye::wide()))return false;
             }
             // The Controls page keeps its hints at y=275..339, so its status line
             // is a small one below them; the other pages are unchanged.
             const auto status=options.failed?tr(L"B\u0142\u0105d zapisu ustawie\u0144",L"Could not save/apply settings"):
                 options.pending?tr(L"Zapisano. Uruchom gr\u0119 ponownie.",L"Saved. Restart the game."):L"INSERT: VR settings";
-            if(!(options.page==2?SmallText(28,339,status):Text(24,280,status)) ||
+            if(!(options.page==2?SmallText(28,339,!options.failed&&!options.pending&&*txeye::status()?txeye::wide():status):Text(24,280,status)) ||
                !button(CloseRect,tr(L"Zamknij",L"Close")))return false;
         }
         if(pointer.visible && !Fill({std::max(0,px-3),std::max(0,py-3),
            std::min(7,Width-std::max(0,px-3)),std::min(7,Height-std::max(0,py-3))},RGB(80,240,255)))return false;
         if(!GdiFlush())return false;
-        drawnPreferences=options.revision;drawnEntry=entry;
+        drawnTracking=txeye::status();drawnPreferences=options.revision;drawnEntry=entry;
         drawnPointer=pointer.visible;drawnX=px;drawnY=py;++revision;return true;
     }
     bool Laser(const XrCompositionLayerQuad& panel,uint64_t frame,const XrPosef& head,

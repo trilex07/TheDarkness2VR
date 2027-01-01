@@ -76,6 +76,12 @@ static GazeAxes CurrentGazeAxes() {
 // Latest usable gaze direction in OpenXR VIEW space (unit vector).
 static bool LatestGaze(XrVector3f& dir,uint64_t* sampleMs=nullptr) {
     if(!g_eyeTrackingEnabled) return false;
+    float ray[3]; unsigned age{};
+    if(!g_simulatorGaze && txeye::read(ray,&age)){
+        dir={ray[0],ray[1],ray[2]};
+        if(sampleMs)*sampleMs=GetTickCount64()-age;
+        return true;
+    }
     d2vr::psvr2::GazeSample s{};
     AcquireSRWLockExclusive(&g_gazeLock);
     const bool read=g_gazeReader.Read(s);
@@ -101,6 +107,7 @@ static bool LatestGaze(XrVector3f& dir,uint64_t* sampleMs=nullptr) {
     const float n=std::sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);
     if(!(n>.5f && n<1.5f)) return false;
     dir={v[0]/n,v[1]/n,v[2]/n};
+    if(!g_simulatorGaze)txeye::toolkit();
     if(sampleMs)*sampleMs=s.publishMs;
     return true;
 }

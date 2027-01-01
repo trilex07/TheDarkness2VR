@@ -33,6 +33,8 @@ P1: the player loses VR or a feature until a restart. P2: stutter, possible cras
 
 ### D2-01: A repeated frame overwrote the kept layers with an empty projection
 
+Gaze review 2027-01-01. The OpenXR input changes leave this path and its audit status unchanged.
+
 P1, DONE in 1140a905. MSVC x86 build with -DiagnosticCapture and the presenter test pass.
 
 ```text
@@ -56,6 +58,8 @@ src/txfg_xr_runtime.h:400  void Close() noexcept {
 - Check that the fix is present: `git grep -n "keep the Configure binding" -- src/txfg_xr_runtime.h`
 
 ### D2-03: Instance loss only stops helper modules; VR is not recreated
+
+Gaze review 2027-01-01. The OpenXR input changes leave this path and its audit status unchanged.
 
 P1, OPEN
 
