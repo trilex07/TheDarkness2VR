@@ -181,3 +181,8 @@ Offline comparison proves identical .text and instruction ranges; both old and
 new executables have valid Valve signatures. audit_camera.py explicitly pins
 both full hashes, retaining rejection of all other hashes. DLL and both INIs
 were restored and verified after the probe; Steam's replacement EXE preserved.
+
+
+## 2027-01-02 VR menu styling
+
+Torn ink edges, crimson hover bars and violet selection in the VR settings renderer. All ten settings suites passed including 29,399 renderer checks. No hit regions changed. Game and headset tests pending.

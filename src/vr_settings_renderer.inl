@@ -97,10 +97,17 @@ struct VrSettingsRenderer {
         const bool entry=g_vrSettings.Entry();
         if(revision && drawnTracking==txeye::status() && drawnPreferences==options.revision && drawnEntry==entry &&
            drawnPointer==pointer.visible && drawnX==px && drawnY==py)return true;
-        if(!Fill({0,0,Width,Height},RGB(16,24,36)))return false;
+        if(!Fill({0,0,Width,Height},RGB(19,12,25)))return false;
+        // Torn ink along the outer edges, clear of the text and pointer.
+        for(int i=0;i<Width;i+=8){
+            int h=2+((i/8*17)%6);
+            Fill({i,0,8,h},RGB(167,27,54));
+            Fill({Width-i-8,Height-h,8,h},RGB(89,36,103));
+        }
         auto button=[&](Rect r,const wchar_t* name,bool selected=false) {
             const bool hover=pointer.visible && r.Contains(px,py);
-            if(!Fill(r,hover?RGB(40,110,145):selected?RGB(28,82,100):RGB(42,50,66)))return false;
+            if(!Fill(r,hover?RGB(140,24,55):selected?RGB(85,36,100):RGB(45,28,50)))return false;
+            Fill({r.x,r.y,hover?6:3,r.h},hover?RGB(255,215,141):selected?RGB(218,141,255):RGB(156,35,59));
             SIZE size{};
             if(!GetTextExtentPoint32W(dc,name,int(wcslen(name)),&size))return false;
             if(size.cx>r.w-16)return SmallText(r.x+8,r.y+(r.h-16)/2,name);
@@ -238,7 +245,7 @@ struct VrSettingsRenderer {
             swprintf_s(message,tr(L"%u/5  Patrz na punkt i kliknij go kontrolerem.",L"%u/5  Look at the dot and click it with your controller."),options.calibration.count+1);
             const auto r=PointRect(options.calibration.count);
             if(!Text(24,12,message) || !button(CancelRect,tr(L"Anuluj",L"Cancel")) ||
-               !Fill(r,RGB(34,66,92)) || !Fill({r.x+22,r.y+22,10,10},RGB(255,235,96)))return false;
+               !Fill(r,RGB(80,30,87)) || !Fill({r.x+22,r.y+22,10,10},RGB(255,235,96)))return false;
             if(options.feedback==Preferences::Feedback::Retry &&
                 !SmallText(24,322,tr(L"Brak stabilnego odczytu. Kliknij ponownie.",L"No stable reading. Try this point again.")))return false;
         } else {
@@ -256,7 +263,7 @@ struct VrSettingsRenderer {
                 swprintf_s(label,tr(L"Rozdzielczo\u015b\u0107: %u%%",L"Resolution: %u%%"),options.supersample);
                 const int knob=252+int(options.supersample-50)*348/150;
                 if(!button(OptSettingRect(2),label) || !Fill({252,207,348,4},RGB(112,132,147)) ||
-                   !Fill({252,207,knob-252+1,4},RGB(43,202,234)) ||
+                   !Fill({252,207,knob-252+1,4},RGB(248,95,128)) ||
                    !Fill({knob-4,197,8,24},RGB(244,251,255)))return false;
                 if(options.screenHeight)swprintf_s(label,tr(L"Wysoko\u015b\u0107 ekranu: %+d cm",L"Screen height: %+d cm"),options.screenHeight);
                 else swprintf_s(label,tr(L"Wysoko\u015b\u0107 ekranu: oczy",L"Screen height: eye level"));
