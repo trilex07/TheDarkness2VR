@@ -19,7 +19,11 @@ static bool g_deferredGripRetry=false;
 static bool g_tentacleButtonThrow=false,g_tentacleTapThrow=false;
 static d2vr_input::GripRetryContext retryContext{true};
 #include "../src/txvr_interaction.h"
-static struct Settings {txvr::interaction::ThrowMode throwStyle{}; Settings& Options(){return *this;}} g_vrSettings;
+#include "../src/txvr_reach.h"
+#include "../src/heart_pull.h"
+static txvr::reach::Gesture g_reachGrab;
+static d2vr_input::HeartPull g_heartPull;
+static struct Settings {bool reachGrab=false;txvr::interaction::ThrowMode throwStyle{}; Settings& Options(){return *this;}} g_vrSettings;
 static bool g_throwSolverFailElevation=false;
 static bool g_imagePreservingInput=true,g_protectedThrowPrivateReady=true,g_haveViews=true,g_in3DGameplayMode=true;
 static bool g_headGeometry=true,g_headGeometryReferenceValid=true,g_nativeLeftAim=false,g_nativeThrowInstalled=false;
@@ -42,7 +46,7 @@ static bool ProtectedAimCameraOwned(void* p){return p==camera&&*reinterpret_cast
 static bool ProtectedThrowFireOwned(void* p){return p==fire&&*reinterpret_cast<DWORD*>(fire)==0x20000000;}
 struct NativeGameplaySample {DWORD camera=0,inventory=0,grabFire=0,grabEntity=0;
     unsigned char demonHold=0;bool alternateHeldTarget=false;d2vr_input::GrabFeedback grab=d2vr_input::GrabFeedback::Busy;
-    ULONGLONG time=1000;};
+    ULONGLONG time=1000;bool nativeTraversal=false;};
 // Production dependencies added after this fixture was written: no cinema scene,
 // gaze throw off (controller aim path), camera stabilizer off (native 0x80 matrix).
 static bool cinemaScene=false;
@@ -774,6 +778,38 @@ int main(int argc,char** argv) {
     g_vrSettings.throwStyle=txvr::interaction::ThrowMode::Aim;
     PublishNativeThrow(true,false,true,{2,0,0},{-1,0,0},true);
     CHECK(g_nativeThrowToken.manualObject && g_nativeThrowToken.direction[0]<-.99f);
+    for(int conflict=0;conflict<=8;++conflict){
+        Reset();g_vrSettings.reachGrab=true;
+        gameplay.grab=d2vr_input::GrabFeedback::Empty;gameplay.grabEntity=0;
+        auto reach=[&](unsigned t,float grip,float z){
+            g_hands[0].grip.position.z=-z;
+            return (Step(t,grip,.2f,0).wButtons & XINPUT_GAMEPAD_LEFT_SHOULDER)!=0;
+        };
+        CHECK(!reach(0,0,.2f));CHECK(!reach(20,1,.2f));
+        CHECK(!reach(70,1,.27f));
+        if(conflict==1)retryContext.support=true;
+        if(conflict==2)retryContext.heart=true;
+        if(conflict==3)retryContext.wheel=true;
+        if(conflict==4)retryContext.menu=true;
+        if(conflict==5)retryContext.focused=false;
+        if(conflict==6)gameplay.nativeTraversal=true;
+        if(conflict==7)g_hands[0].gripValid=false;
+        if(conflict==8)gameplay.grab=d2vr_input::GrabFeedback::Unknown;
+        CHECK(reach(130,1,.35f)==(conflict==0));
+        retryContext={true};gameplay.nativeTraversal=false;g_hands[0].gripValid=true;
+        gameplay.grab=d2vr_input::GrabFeedback::Busy;gameplay.grabEntity=Ptr(entity);
+        CHECK(!reach(260,1,.42f));
+        CHECK(!reach(300,0,.42f));CHECK(!g_nativeThrowToken.until);
+        if(!conflict) {
+            CHECK(!(Step(400,1,0,0).wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER));CHECK(ProtectedLeftAimHeld());
+            Step(420,1,.18f,2);Step(440,1,.22f,2);Step(460,1,.26f,2);Step(480,1,.30f,2);
+            CHECK(Step(500,0,.34f,0).wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER);
+            CHECK(g_nativeThrowToken.until==2150);
+            float launch[4]={3,4,0,.25f};
+            CHECK(ResolveProtectedThrowVelocity(fire,launch));
+            CHECK(!ResolveProtectedThrowVelocity(fire,launch));
+        }
+    }
     TrajectoryCases();
     TargetCases();
     Reset();g_hands[0].aim.position={.2f,.4f,-.1f};Arm();

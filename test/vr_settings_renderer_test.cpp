@@ -214,6 +214,7 @@ int main(){
     destroyResult=XR_ERROR_RUNTIME_FAILURE;g_vrSettingsRenderer.Reset();CHECK(g_vrSettingsRenderer.chain!=XR_NULL_HANDLE);
     destroyResult=XR_SUCCESS;g_vrSettingsRenderer.Reset();CHECK(!g_vrSettingsRenderer.chain);
     for(bool polish:{false,true})for(unsigned page:{4u,5u,6u,7u,8u,9u}){
+        g_vrSettings.Options().reachGrab=false;
         Reset();auto& o=g_vrSettings.Options();o.polishText=polish;o.page=page;++o.revision;
         drawnText.clear();CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
         const wchar_t* en[]={L"Calibrate gaze",L"Look at the dot",L"Support hand influence",L"Reach with your primary hand",L"Physical reload",L"Throwing objects"};
@@ -228,7 +229,14 @@ int main(){
             const auto* px=static_cast<const uint32_t*>(g_vrSettingsRenderer.pixels);
             CHECK(px[171*640+562]==o.dot.pixel(8,8));
         }
-        if(page==9)SaveBitmap(polish?"throws-pl.bmp":"throws-en.bmp");
+        if(page==9) {
+            CHECK(contains(polish?L"Chwyt: przycisk":L"Grab: Grip button"));
+            SaveBitmap(polish?"throws-pl.bmp":"throws-en.bmp");
+            o.reachGrab=true;++o.revision;drawnText.clear();
+            CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
+            CHECK(contains(L"12 cm") && contains(polish?L"Chwyt: wyci\u0105gnij":L"Grab: Reach"));
+            SaveBitmap(polish?"reach-pl.bmp":"reach-en.bmp");
+        }
         else if(page==8)SaveBitmap(polish?"reload-pl.bmp":"reload-en.bmp");
         else if(page==7)SaveBitmap(polish?"holsters-pl.bmp":"holsters-en.bmp");
         else if(page==6)SaveBitmap(polish?"hands-pl.bmp":"hands-en.bmp");

@@ -8,6 +8,7 @@
 #include "txvr_holsters.h"
 #include "txvr_reload.h"
 #include "txvr_interaction.h"
+#include "txvr_reach.h"
 
 namespace d2vr_settings {
 constexpr int Width=640,Height=360;
@@ -43,7 +44,7 @@ enum class Action {None,NisToggle,NisLess,NisMore,Supersample,Voice,Text,HeadRel
     TentacleControllerGuide,TentacleButtonThrow,
     TxrfgFrameGen,TxrfgCrossGpu,DlssToggle,DlssPreset,DlssJitter,TxrfgRestore,
     LeftHanded,SwapSticks,ScreenHeight,ScreenDistance,DotSize,DotBrightness,DotColor,StartCalibration,
-    CapturePoint,ResetCalibration,CancelCalibration,FitMinus,FitPlus,FitReset,HolsterMode,ReloadMode,ThrowStyle};
+    CapturePoint,ResetCalibration,CancelCalibration,FitMinus,FitPlus,FitReset,HolsterMode,ReloadMode,ThrowStyle,ReachGrab};
 // Flat menu and cinema screen, in centimetres: height against the eyes, distance from them.
 inline int NextScreenHeight(int cm) {
     constexpr int steps[]={0,-10,-20,-30,-40,20,10};
@@ -74,6 +75,7 @@ struct Preferences {
     txvr::Reticle dot{};
     txvr::hands::Profile fit{};
     txvr::interaction::ThrowMode throwStyle{};
+    bool reachGrab=false;
     txvr::reload::Mode physicalReload=txvr::reload::Mode::Off;
     txvr::holsters::Mode holsters=txvr::holsters::Mode::Off;
     unsigned fitRole=1,fitRow=0;
@@ -88,6 +90,7 @@ inline Rect ScreenRect(bool distance){return {distance?324:24,230,292,34};}
 inline Rect ControlRect(unsigned i){return {24,116+int(i)*32,592,30};}
 // The first two control rows hold two settings each; the right part is narrower.
 inline Rect HalfRect(const Rect& r,bool right){return {right?r.x+348:r.x,r.y,right?r.w-348:340,r.h};}
+constexpr Rect ReachToggle{24,122,592,42};
 constexpr Rect ReloadEntry{137,276,122,48},ThrowEntry{365,276,107,48};
 constexpr Rect HolsterEntry{24,276,106,48},HolsterToggle{24,70,592,46};
 constexpr Rect FitEntry{266,276,92,48},FitRole{24,10,295,44},FitReset{328,10,142,44},FitBack{480,10,136,44};
@@ -221,6 +224,7 @@ public:
         }
         if(preferences_.page==9) {
             if(FitBack.Contains(hit.x,hit.y)){preferences_.page=4;++preferences_.revision;return Action::None;}
+            if(ReachToggle.Contains(hit.x,hit.y))return Action::ReachGrab;
             return HolsterToggle.Contains(hit.x,hit.y)?Action::ThrowStyle:Action::None;
         }
         if(preferences_.page==4 && ReloadEntry.Contains(hit.x,hit.y)){

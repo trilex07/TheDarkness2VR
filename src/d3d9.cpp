@@ -5488,7 +5488,8 @@ bool SyncOpenXRGamepad(XINPUT_STATE* out) {
             gp.wButtons&=~XINPUT_GAMEPAD_LEFT_SHOULDER;
             ResetProtectedLeftThrow();ResetNativeThrow();
         } else ApplyProtectedLeftThrow(gp,{focused,MenuConfirmActive(),g_wheelGate.open,
-            heart.ownsGrip,supportOwnsLeftGrip},l3);
+            heart.ownsGrip,supportOwnsLeftGrip || (g_vrSettings.Options().reachGrab &&
+            (g_physicalReload.busy() || g_wheelEquip.Active() || g_wheelGate.down))},l3);
     } else {
         // Do not carry a queued stroke/throw into or out of native choices.
         g_protectedRightTentacle={};ResetProtectedLeftThrow();ResetNativeThrow();

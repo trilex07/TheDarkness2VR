@@ -88,6 +88,7 @@ int main(){
     CHECK(click(530,30)==Action::None && settings.Options().page==4);
     CHECK(click(410,300)==Action::None && settings.Options().page==9);
     CHECK(click(500,95)==Action::ThrowStyle);
+    CHECK(click(300,140)==Action::ReachGrab);
     CHECK(click(530,30)==Action::None && settings.Options().page==4);
     CHECK(click(310,300)==Action::None && settings.Options().page==6);
     CHECK(click(120,25)==Action::None && settings.Options().fitRole==0);

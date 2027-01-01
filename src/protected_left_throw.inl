@@ -3,6 +3,7 @@ static d2vr_native_clone::Code g_protectedThrowCode;
 static d2vr_native_view::InstanceTable g_protectedThrowTable;
 static bool g_protectedThrowPrivateReady=false;
 static d2vr_input::Tentacles g_protectedLeftTentacle;
+static txvr::reach::Gesture g_reachGrab;
 static DWORD g_protectedThrowInputOwner[3]{};
 static bool ProtectedThrowFireOwned(void* fire) {
     return g_protectedThrowPrivateReady && g_protectedThrowTable.Owns(fire);
@@ -15,6 +16,7 @@ static bool ProtectedLeftAimHeld() {
     return ProtectedThrowAvailable() && g_protectedLeftTentacle.leftDown && !g_protectedLeftTentacle.paused;
 }
 static void ResetProtectedLeftThrow() {
+    g_reachGrab.reset();
     g_protectedLeftTentacle={};std::memset(g_protectedThrowInputOwner,0,sizeof(g_protectedThrowInputOwner));
 }
 static bool ResolveProtectedThrowVelocity(void* fire,float* velocity,const void* nativeCharacterReference=nullptr) {
@@ -99,16 +101,39 @@ static void ApplyProtectedLeftThrow(XINPUT_GAMEPAD& gp,const d2vr_input::GripRet
         ReadNativeThrowTarget(fire,owner.grabEntity,true,character) && !character;
     const bool buttonAllowed=g_tentacleButtonThrow && propHeld &&
         (gp.wButtons&XINPUT_GAMEPAD_LEFT_THUMB) && !(gp.wButtons&XINPUT_GAMEPAD_RIGHT_THUMB);
-    const auto out=g_protectedLeftTentacle.Update(context,false,
-        g_hands[0].valid,false,g_hands[0].squeeze,0,{p.x,p.y,p.z},g_hands[0].motion.velocity,{},
+    float grip=g_hands[0].squeeze;
+    bool available=context;
+    if(g_vrSettings.Options().reachGrab) {
+        using namespace txvr::reach;
+        const auto head=HeadCenterPose(g_eyePose[0],g_eyePose[1]);
+        const auto axis=RotVec(head.orientation,0,0,-1);
+        available=context && retry.Allows() && !g_protectedLeftTentacle.paused &&
+            g_hands[0].valid && g_hands[0].gripValid && !owner.nativeTraversal;
+        const auto target=!available ? Target::Unknown :
+            owner.grab==d2vr_input::GrabFeedback::Busy ? Target::Held :
+            owner.grab==d2vr_input::GrabFeedback::Empty && !owner.alternateHeldTarget &&
+            !owner.grabEntity && !owner.demonHold ? Target::Empty : Target::Unknown;
+        const auto action=g_reachGrab.step(available,target,g_trackedFrame.state.predictedDisplayTime*1e-9,
+            grip,{p.x,p.y,p.z},{head.position.x,head.position.y,head.position.z},{axis.x,axis.y,axis.z});
+        if(action==Grip::Block)grip=0;
+        if(action==Grip::Grab) {
+            // An empty-hand reach must never turn into a second press during
+            // an unacknowledged grab or a queued throw.
+            grip=g_protectedLeftTentacle.holdingIntent || g_protectedLeftTentacle.awaitingThrowAck ||
+                g_protectedLeftTentacle.throwAt ? 0.f:1.f;
+        }
+    } else g_reachGrab.reset();
+    const auto out=g_protectedLeftTentacle.Update(available,false,
+        g_hands[0].valid,false,grip,0,{p.x,p.y,p.z},g_hands[0].motion.velocity,{},
         g_trackedFrame.state.predictedDisplayTime*1e-9,context?owner.grab:d2vr_input::GrabFeedback::Unknown,
         {forward.x,forward.y,forward.z},g_deferredGripRetry && retry.Allows(),leftStickClick,buttonAllowed,
         g_tentacleTapThrow && propHeld,g_tentacleTapThrow);
+    if(out.grab && g_vrSettings.Options().reachGrab)g_heartPull={};
     // LB drives the native action. The optional aimed throw also consumes its L3 chord.
     gp.wButtons&=~XINPUT_GAMEPAD_LEFT_SHOULDER;
     if(out.ownsThrowClick && retry.Allows())gp.wButtons&=~XINPUT_GAMEPAD_LEFT_THUMB;
     if(out.leftButton)gp.wButtons|=XINPUT_GAMEPAD_LEFT_SHOULDER;
-    PublishNativeThrow(context && !g_protectedLeftTentacle.paused,out.grab,out.throwObject,
+    PublishNativeThrow(available && !g_protectedLeftTentacle.paused,out.grab,out.throwObject,
         out.throwVelocity,out.throwAim,true,out.buttonThrow,out.tapThrow);
     if(out.grab || out.throwObject)
         Log("[ProtectedLeftThrow] stock LB pulse grab=%d throw=%d tap=%d; right controller independent",int(out.grab),int(out.throwObject),int(out.tapThrow));

@@ -114,13 +114,17 @@ struct VrSettingsRenderer {
             if(!Text(24,18,tr(L"Rzucanie przedmiotami",L"Throwing objects")) || !button(FitBack,tr(L"Powr\u00f3t",L"Back")) ||
                !button(HolsterToggle,style==Style::Motion?tr(L"Kierunek: ruch r\u0119ki",L"Direction: Swing"):
                    style==Style::Aim?tr(L"Kierunek: celowanie",L"Direction: Aim"):tr(L"Kierunek: domy\u015blny",L"Direction: Default"),style!=Style::Game) ||
-               !SmallText(24,134,tr(L"Chwy\u0107 przedmiot mack\u0105. Wykonaj zamach i pu\u015b\u0107 chwyt.",L"Grab an object with the tentacle. Swing and release the grip.")) ||
-               !SmallText(24,174,tr(L"Domy\u015blny: u\u017cyj obecnych ustawie\u0144 wspomagania.",L"Default uses your current aim assistance settings.")) ||
-               !SmallText(24,200,tr(L"Celowanie: rzut tam, gdzie celujesz przy puszczeniu.",L"Aim follows your aiming direction at release.")) ||
-               !SmallText(24,226,tr(L"Ruch r\u0119ki: rzut zgodnie z kierunkiem zamachu.",L"Swing follows the direction of your hand movement.")) ||
-               !SmallText(24,266,tr(L"Oba dodatkowe tryby wy\u0142\u0105czaj\u0105 przyci\u0105ganie do celu.",L"Aim and Swing disable automatic target selection.")) ||
-               !SmallText(24,308,options.failed?tr(L"B\u0142\u0105d zapisu",L"Could not save settings"):
-                   tr(L"Bez zmian dla wrog\u00f3w, rzutu przyciskiem i kr\u00f3tkiego klikni\u0119cia.",L"Enemies, button throws and tap throws are unchanged.")))return false;
+               !button(ReachToggle,options.reachGrab?tr(L"Chwyt: wyci\u0105gnij r\u0119k\u0119",L"Grab: Reach"):
+                   tr(L"Chwyt: przycisk",L"Grab: Grip button"),options.reachGrab) ||
+               !SmallText(24,174,options.reachGrab?
+                   tr(L"Przytrzymaj chwyt i wysu\u0144 d\u0142o\u0144 o 12 cm do przodu w ci\u0105gu sekundy.",L"Hold grip and reach 12 cm forward within one second."):
+                   tr(L"Naci\u015bnij chwyt, aby z\u0142apa\u0107 przedmiot mack\u0105.",L"Press grip to grab an object with the tentacle.")) ||
+               !SmallText(24,198,tr(L"Pu\u015b\u0107 chwyt. Aby rzuci\u0107, wci\u015bnij ponownie, wykonaj zamach i pu\u015b\u0107.",L"Let go. To throw, grip again, swing and release.")) ||
+               !SmallText(24,228,tr(L"Domy\u015blny: obecne wspomaganie. Celowanie: kierunek przy puszczeniu.",L"Default uses your current assist. Aim uses your aim at release.")) ||
+               !SmallText(24,252,tr(L"Ruch r\u0119ki: rzut zgodnie z kierunkiem zamachu.",L"Swing follows the direction of your hand movement.")) ||
+               !SmallText(24,276,tr(L"Celowanie i ruch r\u0119ki wy\u0142\u0105czaj\u0105 przyci\u0105ganie do celu.",L"Aim and Swing disable automatic target selection.")) ||
+               !SmallText(24,316,options.failed?tr(L"B\u0142\u0105d zapisu",L"Could not save settings"):
+                   tr(L"Kierunek dotyczy tylko rzutu przedmiotem z zamachu.",L"Direction applies only to objects thrown with a swing.")))return false;
         } else if(options.page==8) {
             using Mode=txvr::reload::Mode;
             const auto mode=options.physicalReload;
