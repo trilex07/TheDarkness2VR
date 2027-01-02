@@ -106,7 +106,8 @@ static BOOL CheckedTextOut(HDC dc,int x,int y,LPCWSTR text,int length){
 #undef DeleteDC
 static void Reset(){
     destroyResult=XR_SUCCESS;g_vrSettingsRenderer.Reset();g_vrSettings.Close();
-    for(auto& pad:g_vrSettings.Options().pads)pad=txvr::display::Pad::Sense;
+    g_vrSettings.Options().throwShortcutsConfigured=true;
+    for(auto& pad:g_vrSettings.Options().pads)pad=txvr::hints::Family::Sense;
     acquireResult=waitResult=releaseResult=XR_SUCCESS;failStep=0;layers=2;nextIndex=0;
     acquiredCalls=waitCalls=releasedCalls=destroyCalls=createdCalls=0;sink={};
     g_adaptiveFPSMode=d2vr_adaptive::Mode::Off;
@@ -324,7 +325,7 @@ int main(){
     }
     for(bool polish:{false,true}){
         Reset();auto& o=g_vrSettings.Options();o.polishText=polish;o.page=2;o.leftHanded=o.swapSticks=false;
-        for(auto& pad:o.pads)pad=txvr::display::Pad::Touch;
+        for(auto& pad:o.pads)pad=txvr::hints::Family::Touch;
         ++o.revision;drawnText.clear();CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
         CHECK(std::any_of(drawnText.begin(),drawnText.end(),[&](const std::wstring& s){
             return s.find(polish?L"L chwyt + L klik":L"L grip + L click")!=s.npos;}));
@@ -351,16 +352,16 @@ int main(){
         if(!polish) {
             if(tap) {
                 CHECK(has(off+L": grab, tap again: throw. "+gun+L" + swing: slash."));
-                CHECK(has(L"Grab and tap throw: gaze or hand. Guide on: hand only."));
-            } else CHECK(has(off+L": grab and throw (where you look). "+gun+L" + swing: slash."));
-            CHECK(has(off+L" + "+(ss?L"left":L"right")+L" stick direction: D-pad (execution choice)."));
-            CHECK(has(gun+L" + face buttons: set in ini [Input] ComboR1*."));
+                CHECK(has(L"Tap throw: gaze when available, otherwise controller."));
+            } else CHECK(has(off+L": grab and throw. "+gun+L" + swing: slash."));
+            CHECK(has(off+L" + "+(ss?L"left":L"right")+L" stick: D-pad (execution choice)."));
+            CHECK(has(gun+(lh?L" + Square/Triangle / Cross/Circle":L" + Cross/Circle / Square/Triangle")+L": set in [Input] ComboR1*."));
         } else {
             if(tap) {
-                CHECK(has(off+L": chwyt, kr\u00f3tko jeszcze raz: rzut. "+gun+L" + machni\u0119cie: ci\u0119cie."));
-                CHECK(has(L"Chwyt i kr\u00f3tki rzut: wzrok lub kontroler. Celownik: kontroler."));
-            } else CHECK(has(off+L": chwyt i rzut (tam gdzie patrzysz). "+gun+L" + machni\u0119cie: ci\u0119cie."));
-            CHECK(has(off+L" + "+(ss?L"lewa":L"prawa")+L" ga\u0142ka w kierunek: krzy\u017cak (wyb\u00f3r egzekucji)."));
+                CHECK(has(off+L": chwyt, drugi klik: rzut. "+gun+L" + machni\u0119cie: ci\u0119cie."));
+                CHECK(has(L"Rzut po klikni\u0119ciu: wzrok, bez sygna\u0142u kontroler."));
+            } else CHECK(has(off+L": chwyt i rzut. "+gun+L" + machni\u0119cie: ci\u0119cie."));
+            CHECK(has(off+L" + "+(ss?L"lewa":L"prawa")+L" ga\u0142ka: krzy\u017cak (wyb\u00f3r egzekucji)."));
         }
         using namespace d2vr_settings;
         for(const auto& b:drawnBoxes) {
@@ -375,6 +376,52 @@ int main(){
                 CHECK(std::abs(drawnBoxes[i].y-drawnBoxes[j].y)>=16); // hints no longer overprint the status line
         if(bits==0 || bits==3)SaveBitmap(polish?(bits?"controls-pl-left.bmp":"controls-pl.bmp"):(bits?"controls-en-left.bmp":"controls-en.bmp"));
     }
+    using F=txvr::hints::Family;
+    for(unsigned family=0;family<4;++family)for(unsigned bits=0;bits<4;++bits)
+    for(bool tap:{false,true})for(bool pl:{false,true}){
+        Reset();auto& o=g_vrSettings.Options();o.page=2;o.polishText=pl;
+        o.leftHanded=(bits&1)!=0;o.swapSticks=(bits&2)!=0;o.tentacleTapThrow=tap;
+        o.pads[0]=family==0?F::Generic:family==1?F::Index:F::Touch;
+        o.pads[1]=family==0?F::Generic:family==2?F::Touch:F::Index;
+        ++o.revision;drawnBoxes.clear();drawnText.clear();CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
+        const auto contains=[&](const std::wstring& part){
+            return std::any_of(drawnText.begin(),drawnText.end(),[&](const auto& t){return t.find(part)!=t.npos;});};
+        const auto pair=family==0?(pl?L"przyciski":L"face buttons"):
+            family==1?(o.leftHanded?L"L A/B / R A/B":L"R A/B / L A/B"):
+            family==2?(o.leftHanded?L"X/Y / A/B":L"A/B / X/Y"):
+                      (o.leftHanded?L"X/Y / R A/B":L"R A/B / X/Y");
+        CHECK(contains(std::wstring(pair)+L": "));
+        const auto grip=o.leftHanded?(pl?L"P chwyt":L"R grip"):(pl?L"L chwyt":L"L grip");
+        const auto click=o.swapSticks?(pl?L"P klik":L"R click"):(pl?L"L klik":L"L click");
+        CHECK(contains(std::wstring(grip)+L" + "+click));
+        for(const auto& b:drawnBoxes){
+            using namespace d2vr_settings;
+            CHECK(b.right<=Width && b.bottom<=Height);
+            if(b.y>=274 && b.text!=(pl?L"Zamknij":L"Close")){
+                if(b.right>CloseRect.x&&b.y+3<CloseRect.y+CloseRect.h)
+                    std::printf("overflow %d y %d family %u bits %u tap %d pl %d\n",b.right,b.y,family,bits,tap,pl);
+                CHECK(b.right<=CloseRect.x||b.y+3>=CloseRect.y+CloseRect.h);
+            }
+        }
+        if(family==1&&bits==3&&tap)SaveBitmap(pl?"index-pl.bmp":"index-en.bmp");
+    }
+    for(unsigned flags=0;flags<128;++flags){
+        Reset();auto& o=g_vrSettings.Options();o.page=2;o.polishText=false;
+        o.throwStyle=(flags&64)?txvr::interaction::ThrowMode::Motion:txvr::interaction::ThrowMode::Aim;
+        o.tentacleButtonThrow=flags&1;o.tentacleTapThrow=flags&2;o.tentacleControllerGuide=flags&4;
+        o.gazeForThrow=flags&8;o.gazeForGrab=flags&16;o.headFallback=flags&32;
+        ++o.revision;drawnText.clear();CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
+        const auto has=[&](const wchar_t* t){return std::find(drawnText.begin(),drawnText.end(),t)!=drawnText.end();};
+        if(flags&1)CHECK(has(L"Button throw: aim with the off-hand controller."));
+        else if(flags&2)CHECK(has((flags&28)==24?L"Tap throw: gaze when available, otherwise controller.":L"Tap throw: aim with the controller."));
+        else if(flags&64)CHECK(has(L"Object throw: swing in the intended direction."));
+        else if(flags&8)CHECK(has((flags&32)?L"Throw: gaze when available, otherwise head direction.":L"Throw: gaze when available, otherwise controller."));
+        else CHECK(has((flags&32)?L"Throw: aim with your head.":L"Throw: aim with the controller."));
+    }
+    Reset();auto& inactive=g_vrSettings.Options();inactive.page=2;inactive.polishText=false;
+    inactive.throwShortcutsConfigured=false;inactive.tentacleTapThrow=true;inactive.tentacleButtonThrow=true;
+    ++inactive.revision;drawnText.clear();CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
+    CHECK(std::find(drawnText.begin(),drawnText.end(),L"Tap and button throws are off in this build or profile.")!=drawnText.end());
     // Repeated opens/stops must release GDI handles, without a GPU/runtime.
     for(unsigned i=0;i<30;++i){Reset();CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);}
     Reset();CHECK(g_weaponLaserRenderer.Render(quad,true));

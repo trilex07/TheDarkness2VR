@@ -87,6 +87,27 @@ struct VrSettingsRenderer {
         if(!old || old==HGDI_ERROR)return false;
         const bool ok=Text(x,y,text);SelectObject(dc,old);return ok;
     }
+    static const wchar_t* ThrowHint(const d2vr_settings::Preferences& o) {
+        const auto tr=[&](const wchar_t* pl,const wchar_t* en){return o.polishText?pl:en;};
+        if(!o.throwShortcutsConfigured)
+            return tr(L"Rzut klikni\u0119ciem i przyciskiem niedost\u0119pny w tym profilu lub wersji.",L"Tap and button throws are off in this build or profile.");
+        if(o.tentacleButtonThrow)
+            return tr(L"Rzut przyciskiem: celuj kontrolerem wolnej r\u0119ki.",L"Button throw: aim with the off-hand controller.");
+        if(o.tentacleTapThrow) {
+            if(o.gazeForThrow && o.gazeForGrab && !o.tentacleControllerGuide)
+                return tr(L"Rzut po klikni\u0119ciu: wzrok, bez sygna\u0142u kontroler.",L"Tap throw: gaze when available, otherwise controller.");
+            return tr(L"Rzut po klikni\u0119ciu: celuj kontrolerem.",L"Tap throw: aim with the controller.");
+        }
+        if(o.throwStyle==txvr::interaction::ThrowMode::Motion)
+            return tr(L"Rzut przedmiotem: liczy si\u0119 kierunek zamachu.",L"Object throw: swing in the intended direction.");
+        if(o.gazeForThrow)
+            return o.headFallback?
+                tr(L"Rzut: wzrok, bez sygna\u0142u kierunek g\u0142owy.",L"Throw: gaze when available, otherwise head direction."):
+                tr(L"Rzut: wzrok, bez sygna\u0142u kontroler.",L"Throw: gaze when available, otherwise controller.");
+        return o.headFallback?
+            tr(L"Rzut: celuj ruchem g\u0142owy.",L"Throw: aim with your head."):
+            tr(L"Rzut: celuj kontrolerem.",L"Throw: aim with the controller.");
+    }
     bool Draw() {
         using namespace d2vr_settings;
         const auto& options=g_vrSettings.Options();
@@ -292,8 +313,13 @@ struct VrSettingsRenderer {
                 // Names follow the saved choice: which controller now has the
                 // off-hand grip, the weapon grip and each stick.
                 const bool lh=options.leftHanded,ss=options.swapSticks;
-                const auto keys=[&](bool right){return txvr::display::buttons(options.pads[right],right,options.polishText);};
-                const wchar_t *offGrip=keys(lh).grip,*gunGrip=keys(!lh).grip,*moveClick=keys(ss).stick;
+                const auto keys=[&](bool right){return txvr::hints::legend(options.pads[right],right,options.polishText);};
+                const wchar_t *offGrip=keys(lh).grip,*gunGrip=keys(!lh).grip,*moveClick=keys(ss).click;
+                wchar_t faces[64]{};
+                if(options.pads[0]==txvr::hints::Family::Generic || options.pads[1]==txvr::hints::Family::Generic)
+                    wcscpy_s(faces,tr(L"przyciski",L"face buttons"));
+                else swprintf_s(faces,L"%s / %s",txvr::hints::facePair(options.pads[!lh],!lh,options.polishText),
+                    txvr::hints::facePair(options.pads[lh],lh,options.polishText));
                 const auto text=[&](const wchar_t* format,const wchar_t* a,const wchar_t* b) {
                     swprintf_s(label,format,a,b);return label;
                 };
@@ -312,17 +338,12 @@ struct VrSettingsRenderer {
                    !button(ControlRect(4),text(options.tentacleButtonThrow?
                        tr(L"[x] Rzut mack\u0105: %s + %s",L"[x] Tentacle throw: %s + %s"):
                        tr(L"[ ] Rzut mack\u0105: %s + %s",L"[ ] Tentacle throw: %s + %s"),offGrip,moveClick)))return false;
-                if(!SmallText(28,275,text(options.tentacleTapThrow?
-                       tr(L"%s: chwyt, kr\u00f3tko jeszcze raz: rzut. %s + machni\u0119cie: ci\u0119cie.",L"%s: grab, tap again: throw. %s + swing: slash."):
-                       tr(L"%s: chwyt i rzut (tam gdzie patrzysz). %s + machni\u0119cie: ci\u0119cie.",L"%s: grab and throw (where you look). %s + swing: slash."),offGrip,gunGrip)) ||
-                   !SmallText(28,291,text(tr(L"%s + %s ga\u0142ka w kierunek: krzy\u017cak (wyb\u00f3r egzekucji).",L"%s + %s stick direction: D-pad (execution choice)."),offGrip,ss?tr(L"lewa",L"left"):tr(L"prawa",L"right"))) ||
-                   !SmallText(28,307,text(options.pads[!lh]==txvr::display::Pad::Touch?
-                       tr(L"%s + A/B/X/Y: ustaw w ini [Input] ComboR1*.%s",L"%s + A/B/X/Y: set in ini [Input] ComboR1*.%s"):
-                       options.pads[!lh]==txvr::display::Pad::Unknown?
-                       tr(L"%s + przyciski: ustaw w ini [Input] ComboR1*.%s",L"%s + face buttons: set in ini [Input] ComboR1*.%s"):tr(L"%s + \u25cb/\u2715/\u25a1/\u25b3: ustaw w ini [Input] ComboR1*.%s",L"%s + face buttons: set in ini [Input] ComboR1*.%s"),gunGrip,L"")) ||
-                   !SmallText(28,323,options.tentacleTapThrow?
-                    tr(L"Chwyt i kr\u00f3tki rzut: wzrok lub kontroler. Celownik: kontroler.",L"Grab and tap throw: gaze or hand. Guide on: hand only."):
-                    tr(L"Ci\u0119cie i rzut celuj\u0105 g\u0142ow\u0105: SlashHeadAim / ThrowHeadAim.",L"Slash and throw aim with the head: SlashHeadAim / ThrowHeadAim.")))return false;
+                if(!SmallText(28,275,text(options.throwShortcutsConfigured && options.tentacleTapThrow?
+                       tr(L"%s: chwyt, drugi klik: rzut. %s + machni\u0119cie: ci\u0119cie.",L"%s: grab, tap again: throw. %s + swing: slash."):
+                       tr(L"%s: chwyt i rzut. %s + machni\u0119cie: ci\u0119cie.",L"%s: grab and throw. %s + swing: slash."),offGrip,gunGrip)) ||
+                   !SmallText(28,291,text(tr(L"%s + %s ga\u0142ka: krzy\u017cak (wyb\u00f3r egzekucji).",L"%s + %s stick: D-pad (execution choice)."),offGrip,ss?tr(L"lewa",L"left"):tr(L"prawa",L"right"))) ||
+                   !SmallText(28,307,text(tr(L"%s + %s: ustaw w [Input] ComboR1*.",L"%s + %s: set in [Input] ComboR1*."),gunGrip,faces)) ||
+                   !SmallText(28,323,ThrowHint(options)))return false;
             } else if(options.page==4) {
                 const wchar_t* colors[]={tr(L"Czerwony",L"Red"),tr(L"Zielony",L"Green"),tr(L"Niebieski",L"Blue"),tr(L"\u017b\u00f3\u0142ty",L"Yellow")};
                 swprintf_s(label,tr(L"Rozmiar kropki: %d%%",L"Dot size: %d%%"),int(options.dot.scale()*100+.5f));

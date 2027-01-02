@@ -12,7 +12,7 @@
 #include "txvr_fingers.h"
 #include "txvr_wrist.h"
 #include "txvr_profiles.h"
-#include "txvr_display.h"
+#include "txvr_pad_faces.h"
 #include "txvr_control_exchange.h"
 
 namespace d2vr_settings {
@@ -67,13 +67,15 @@ inline bool SupersampleFits(unsigned width,unsigned height,unsigned percent) {
 struct Preferences : txvr::profiles::Values {
     txvr::profiles::Bank profiles{};
     unsigned profileReturn=0,shareReturn=4,requestedScale=100;
-    txvr::display::Pad pads[2]{};
+    txvr::hints::Family pads[2]{};
     unsigned page=0,nisPercent=20,supersample=100,cinemaMode=0;
     bool nis=true,polishVoice=false,polishText=false,pending=false,failed=false;
     bool headRelativeMovement=false;
     bool tentacleControllerGuide=false,tentacleButtonThrow=false;
     bool leftHanded=false,swapSticks=false;
     int screenHeight=0;unsigned screenDistance=200; // cm
+    bool throwShortcutsConfigured=false;
+    bool gazeForThrow=true,gazeForGrab=true,headFallback=true; // read-only aim policy
     bool tentacleTapThrow=false; // INI only; changes the help line
     bool dlssEnabled=false,dlssHighPreset=true,dlssJitter=true;
     unsigned weaponLaser=0; // 0 Off, 1 Laser, 2 Dot; legacy WeaponLaser INI is fallback only

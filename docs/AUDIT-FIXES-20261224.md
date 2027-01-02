@@ -1,3 +1,10 @@
+## 2027-01-02 | Core 0.40.0 | Controller labels
+
+src/d3d9.cpp reads optional system properties and interaction profiles for
+labels only. D2-01 KeepsSubmittedLayers and stereo cleanup remain intact.
+D2-03 instance loss and D2-04 build fallback remain open. No session recovery
+or build policy change. Both offline x86 variants linked pinned TXFG.
+
 ## 2027-01-02 | OpenXR stereo setup and startup reporting
 
 Core 0.36.0 added named errors for runtime discovery, D3D11 and tracking space in src/d3d9.cpp.

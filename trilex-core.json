@@ -1,5 +1,5 @@
 {
-  "version": "0.36.0",
+  "version": "0.40.0",
   "sha256_lf": {
     "tx_eye.h": "a2d59aa5b2d04ddbf781dd390182ac16b366bbd1b700ddb8fba9a2bde8e5db3d",
     "tx_eye_status.h": "48ad185ca2f32eed71a0465c6c2740427c751b67107cf3db01b03262d11c422d",
@@ -17,6 +17,8 @@
     "txvr_holsters.h": "c5b49283468ce81e9263149ee7ab425dc7292fd889e8eebebc51c0f67b1ecc8a",
     "txvr_interaction.h": "04ea26b53ebde61e96490f29499b2bdcb2f519c6a0f929eaae8385e5e0108189",
     "txvr_local_profile.h": "9cfd70dd6506e353130682d3769ec1fc4b085e43f9ed93a706291e82d0cbbd8a",
+    "txvr_pad_faces.h": "a4b3a9eb8e9367ee0e953613b9ffa4015fc725a1b9fbe777e784cae22c970bae",
+    "txvr_pad_labels.h": "d0356016af6653f8fc7a4d0a28216fc21b1c1d5add3d0ddb2cfb1bc9bc7d0f82",
     "txvr_panel_prompt.h": "a5a488d390b4286338dae8e4c2fa707c52a22a6d45e26eeed63522f798a62f4c",
     "txvr_profiles.h": "88177246e982dcababb870c976dabbf5a8955d24a6d0609a4fa17b2364ea218c",
     "txvr_reach.h": "877fb332923aa05c93e1564e74596365f937e1d32df115112da2179224e930e1",

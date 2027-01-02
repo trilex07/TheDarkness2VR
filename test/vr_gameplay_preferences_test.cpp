@@ -24,6 +24,8 @@ static auto g_sourceQualityMode=d2vr_source_quality::Mode::Supersample;
 static void Log(const char*,...){}
 static std::atomic<uint64_t> g_cinemaOverrideRequest{0};
 static std::atomic<bool> g_tentacleButtonThrow{false},g_tentacleControllerGuide{false}; static bool g_tentacleTapThrow=false;
+static bool g_imagePreservingInput=true,g_protectedGestureActions=true,g_protectedLeftAim=true,g_protectedLeftThrow=true;
+static bool g_eyeTrackingEnabled=true,g_gazeThrow=true,g_gazeGrab=true,g_throwHeadAim=true;
 static float g_cinemaDistanceM=2.f;static std::atomic<int> g_screenHeightCm{0};
 #include "../src/gaze_profile_store.h"
 static bool tracked=false;
@@ -42,7 +44,11 @@ static void ProfileCases(){
     CHECK(VrWrite("LeftHanded",1) && VrWrite("DotColor",3));
     CHECK(WritePrivateProfileStringA("VRSettings","HandFitV1","1,0,0,0,0,0,0,0,0,0,75",g_activeIni));
     auto reload=[&](){o={};LoadVrPreferences(g_activeIni);};
-    reload();
+    g_eyeTrackingEnabled=false;reload();CHECK(!o.gazeForThrow && o.headFallback);
+    g_gazeThrow=false;reload();CHECK(!o.gazeForThrow && !o.headFallback);
+    g_gazeThrow=g_eyeTrackingEnabled=true;g_gazeGrab=false;reload();CHECK(o.gazeForThrow && !o.gazeForGrab);
+    g_gazeGrab=true;g_protectedLeftThrow=false;reload();CHECK(!o.throwShortcutsConfigured);
+    g_protectedLeftThrow=true;reload();CHECK(o.throwShortcutsConfigured);
     for(unsigned percent:{50u,125u,200u,100u}){
         o.requestedScale=percent;ApplyVrSettingsAction(Action::Supersample);
         CHECK(!o.failed && o.pending && o.supersample==percent);

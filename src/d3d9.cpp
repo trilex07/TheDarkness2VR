@@ -4450,6 +4450,7 @@ static const char* RoleSideName(int role) {
     return g_handed.Current().Controller(unsigned(role))==d2vr_handed::RightController ? "right" : "left";
 }
 static d2vr_settings::Panel g_vrSettings;
+static bool g_sonyPadAlias=false; // label hint, independent of the gaze extensions
 static bool ReadCalibrationGaze(txeye::Device&,txvr::Calibration::Ray&,XrPosef&);
 #include "vr_settings_config.inl"
 static d2vr_settings::ToggleAction g_vrSettingsToggle;
@@ -5220,11 +5221,17 @@ bool SyncOpenXRGamepad(XINPUT_STATE* out) {
         for(int h=0;h<2;++h) {
             XrInteractionProfileState profile{XR_TYPE_INTERACTION_PROFILE_STATE};
             char name[XR_MAX_PATH_LENGTH]="none"; uint32_t length=0;
-            if(XR_SUCCEEDED(xrGetCurrentInteractionProfile(g_xrSession,h ? g_pathHandRight:g_pathHandLeft,&profile)) && profile.interactionProfile)
-                xrPathToString(g_xrInstance,profile.interactionProfile,sizeof(name),&length,name);
-            auto& menu=g_vrSettings.Options();
-            const auto pad=txvr::display::controller(name);
-            if(menu.pads[h]!=pad){menu.pads[h]=pad;++menu.revision;}
+            const bool queried=XR_SUCCEEDED(xrGetCurrentInteractionProfile(g_xrSession,h ? g_pathHandRight:g_pathHandLeft,&profile));
+            const bool named=queried && profile.interactionProfile &&
+                XR_SUCCEEDED(xrPathToString(g_xrInstance,profile.interactionProfile,sizeof(name),&length,name)) &&
+                length>1 && length<=sizeof(name) && !name[length-1];
+            if(!named)strcpy_s(name,"none");
+            // Keep the last known labels on a transient error, clear them on disconnect.
+            if(named || (queried && !profile.interactionProfile)) {
+                auto& menu=g_vrSettings.Options();
+                const auto pad=txvr::hints::physicalFamily(name,g_sonyPadAlias);
+                if(menu.pads[h]!=pad){menu.pads[h]=pad;++menu.revision;}
+            }
             Log("[XRInput] %s profile=%s",h ? "R":"L",name);
             static XrPath hapticProfile[2]={XR_NULL_PATH,XR_NULL_PATH};
             if(g_actHaptic[h] && profile.interactionProfile!=hapticProfile[h]) {
@@ -6206,6 +6213,10 @@ bool InitXR() {
     r = xrGetSystem(g_xrInstance, &sgi, &g_xrSystem);
     if (XR_FAILED(r)) return XrStartFailed(true, runtimeManifest.empty(), r);
     g_xrStart.Finish();
+    // SteamVR may report Touch for Sense. The property is optional for hints.
+    XrSystemProperties padInfo{XR_TYPE_SYSTEM_PROPERTIES};
+    g_sonyPadAlias=XR_SUCCEEDED(xrGetSystemProperties(g_xrInstance,g_xrSystem,&padInfo)) &&
+        txeye::identify(padInfo.systemName)==txeye::Device::Sony;
 
     PFN_xrGetD3D11GraphicsRequirementsKHR pfn = nullptr;
     r = xrGetInstanceProcAddr(g_xrInstance, "xrGetD3D11GraphicsRequirementsKHR",

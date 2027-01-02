@@ -31,6 +31,15 @@ static void LoadVrPreferences(const char* ini) {
     g_tentacleControllerGuide=o.tentacleControllerGuide;
     g_tentacleButtonThrow=o.tentacleButtonThrow;
     o.tentacleTapThrow=g_tentacleTapThrow;
+#ifdef D2VR_MATCHED_CAPTURE
+    o.throwShortcutsConfigured=g_imagePreservingInput && g_protectedGestureActions &&
+        g_protectedLeftAim && g_protectedLeftThrow;
+#else
+    o.throwShortcutsConfigured=false;
+#endif
+    o.gazeForThrow=g_eyeTrackingEnabled && g_gazeThrow;
+    o.gazeForGrab=g_gazeGrab;
+    o.headFallback=g_gazeThrow && g_throwHeadAim;
     o.screenHeight=int(GetPrivateProfileIntA("VRSettings","ScreenHeight",0,ini));
     if(!d2vr_settings::ScreenHeightValid(o.screenHeight))o.screenHeight=0;
     // No key: [Render] DistanceM stays in charge.
