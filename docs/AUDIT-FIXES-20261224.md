@@ -1,3 +1,12 @@
+## 2027-01-02 | OpenXR stereo setup and startup reporting
+
+Core 0.36.0 added named errors for runtime discovery, D3D11 and tracking space in src/d3d9.cpp.
+EnsureSwapchains now validates both enumeration calls, counts and textures.
+A partial pair is discarded before retry. The x86 offline test covers 13 faults.
+The null right-eye fixture was incorrectly accepted at bb2531d. It now fails cleanly.
+D2-01 KeepsSubmittedLayers remains in place. Session loss after a successful
+start remains separate. No Steam deployment or physical acceptance.
+
 ## 2027-01-02 | Core 0.28.0 | OpenXR startup
 
 Use the registered 32-bit Virtual Desktop Streamer runtime if the known

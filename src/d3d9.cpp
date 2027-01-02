@@ -34,6 +34,8 @@
 #include <openxr/openxr_platform.h>
 #include "xr_start_retry.h"
 #include "txvr_start_reason.h"
+#include <memory>
+#include <new>
 #include "xr_display_refresh.h"
 #include "steamvr_refresh_native.h"
 #include "adaptive_fps.h"
@@ -6461,36 +6463,51 @@ bool EnsureSwapchains(UINT w, UINT h) {
         g_autoTicketHeld = false;
     }
 #endif
-    {
-        // Scope game D3D11 lock strictly to D3D11 texture/RTV cleanup/creation; never hold
-        // any D3D11 multithread lock across OpenXR xrDestroySwapchain/xrCreateSwapchain calls.
-        Ctx11Lock ctxGuard(g_d3d11Multithread);
-        g_eyePairReady = false;
-        NisEyeReleaseSources();
-        DlssEyeReleaseSources();
-        g_eyeCacheW = g_eyeCacheH = 0;
+    const auto clearStereo = [](bool previous = false) {
+        {
+            // Scope game D3D11 lock strictly to D3D11 texture/RTV cleanup/creation; never hold
+            // any D3D11 multithread lock across OpenXR xrDestroySwapchain/xrCreateSwapchain calls.
+            Ctx11Lock ctxGuard(g_d3d11Multithread);
+            g_eyePairReady = false;
+            if (previous) { NisEyeReleaseSources(); DlssEyeReleaseSources(); }
+            g_eyeCacheW = g_eyeCacheH = 0;
+            for (int e = 0; e < 2; ++e) {
+                if (g_eyeRTV[e]) {
+                    g_eyeRTV[e]->Release();
+                    g_eyeRTV[e] = nullptr;
+                }
+                if (g_eyeCache[e]) {
+                    g_eyeCache[e]->Release();
+                    g_eyeCache[e] = nullptr;
+                }
+            }
+        }
         for (int e = 0; e < 2; ++e) {
-            if (g_eyeRTV[e]) {
-                g_eyeRTV[e]->Release();
-                g_eyeRTV[e] = nullptr;
+            if (g_swapchain[e]) {
+                const XrResult released = xrDestroySwapchain(g_swapchain[e]);
+                if (XR_FAILED(released)) {
+                    Log("OpenXR swapchain destroy failed eye=%d result=%d (%s)", e, (int)released, txvr::startup::reason(released));
+                    return false;
+                }
+                g_swapchain[e] = XR_NULL_HANDLE;
             }
-            if (g_eyeCache[e]) {
-                g_eyeCache[e]->Release();
-                g_eyeCache[e] = nullptr;
+            g_scWrite[e] = {};
+            g_scCount[e] = 0;
+            if (g_scImages[e]) {
+                delete[] g_scImages[e];
+                g_scImages[e] = nullptr;
             }
         }
-    }
-    for (int e = 0; e < 2; ++e) {
-        if (g_swapchain[e]) {
-            if (XR_FAILED(xrDestroySwapchain(g_swapchain[e]))) return false;
-            g_swapchain[e] = XR_NULL_HANDLE;
-        }
-        g_scWrite[e] = {};
-        if (g_scImages[e]) {
-            delete[] g_scImages[e];
-            g_scImages[e] = nullptr;
-        }
-    }
+        return true;
+    };
+    if (!clearStereo(true)) { retryAfter = now + 500; return false; }
+    const auto fail = [&](const char* step, int eye, XrResult result) {
+        Log("OpenXR stereo setup failed step=%s eye=%d result=%d (%s)", step, eye, (int)result,
+            result == XR_SUCCESS ? "invalid runtime response" : txvr::startup::reason(result));
+        (void)clearStereo();
+        retryAfter = GetTickCount64() + 500;
+        return false;
+    };
 
     uint32_t nfmt = 0;
     XrResult formatResult = xrEnumerateSwapchainFormats(g_xrSession, 0, &nfmt, nullptr);
@@ -6503,9 +6520,13 @@ bool EnsureSwapchains(UINT w, UINT h) {
         return false;
     }
     reportedNoFormats = false;
-    int64_t* fmts = new int64_t[nfmt ? nfmt : 1];
-    xrEnumerateSwapchainFormats(g_xrSession, nfmt, &nfmt, fmts);
-    int64_t fmt = nfmt ? fmts[0] : 0;
+    const uint32_t formatCapacity = nfmt;
+    if (formatCapacity > SIZE_MAX / sizeof(int64_t)) return fail("format capacity", -1, XR_ERROR_OUT_OF_MEMORY);
+    std::unique_ptr<int64_t[]> fmts(new (std::nothrow) int64_t[formatCapacity]{});
+    if (!fmts) return fail("format allocation", -1, XR_ERROR_OUT_OF_MEMORY);
+    formatResult = xrEnumerateSwapchainFormats(g_xrSession, formatCapacity, &nfmt, fmts.get());
+    if (XR_FAILED(formatResult) || !nfmt || nfmt > formatCapacity) return fail("format list", -1, formatResult);
+    int64_t fmt = fmts[0];
     Log("OpenXR runtime exposes %u swapchain formats:", nfmt);
     for (uint32_t i = 0; i < nfmt; ++i) {
         Log("  format[%u]: %lld (0x%llX)", i, (long long)fmts[i], (long long)fmts[i]);
@@ -6513,7 +6534,6 @@ bool EnsureSwapchains(UINT w, UINT h) {
             fmt = fmts[i];
         }
     }
-    delete[] fmts;
     Log("Chosen swapchain format: %lld (0x%llX)", (long long)fmt, (long long)fmt);
 
     for (int e = 0; e < 2; ++e) {
@@ -6526,16 +6546,29 @@ bool EnsureSwapchains(UINT w, UINT h) {
         sci.faceCount = 1;
         sci.arraySize = 1;
         sci.mipCount = 1;
-        if (XR_FAILED(xrCreateSwapchain(g_xrSession, &sci, &g_swapchain[e]))) return false;
-
-        xrEnumerateSwapchainImages(g_xrSession ? g_swapchain[e] : g_swapchain[e], 0, &g_scCount[e], nullptr);
-        auto* imgs = new XrSwapchainImageD3D11KHR[g_scCount[e]];
-        for (uint32_t i = 0; i < g_scCount[e]; ++i) imgs[i] = { XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR };
-        xrEnumerateSwapchainImages(g_swapchain[e], g_scCount[e], &g_scCount[e],
-                                   reinterpret_cast<XrSwapchainImageBaseHeader*>(imgs));
-        g_scImages[e] = new ID3D11Texture2D*[g_scCount[e]];
-        for (uint32_t i = 0; i < g_scCount[e]; ++i) g_scImages[e][i] = imgs[i].texture;
-        delete[] imgs;
+        XrSwapchain chain = XR_NULL_HANDLE;
+        XrResult result = xrCreateSwapchain(g_xrSession, &sci, &chain);
+        if (XR_FAILED(result) || !chain) return fail("create swapchain", e, result);
+        g_swapchain[e] = chain;
+        uint32_t count = 0;
+        result = xrEnumerateSwapchainImages(chain, 0, &count, nullptr);
+        if (XR_FAILED(result) || !count) return fail("image count", e, result);
+        const uint32_t capacity = count;
+        if (capacity > SIZE_MAX / sizeof(XrSwapchainImageD3D11KHR)) return fail("image capacity", e, XR_ERROR_OUT_OF_MEMORY);
+        std::unique_ptr<XrSwapchainImageD3D11KHR[]> imgs(new (std::nothrow) XrSwapchainImageD3D11KHR[capacity]);
+        if (!imgs) return fail("image allocation", e, XR_ERROR_OUT_OF_MEMORY);
+        for (uint32_t i = 0; i < capacity; ++i) imgs[i] = { XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR };
+        result = xrEnumerateSwapchainImages(chain, capacity, &count,
+                                           reinterpret_cast<XrSwapchainImageBaseHeader*>(imgs.get()));
+        if (XR_FAILED(result) || !count || count > capacity) return fail("image list", e, result);
+        std::unique_ptr<ID3D11Texture2D*[]> textures(new (std::nothrow) ID3D11Texture2D*[count]);
+        if (!textures) return fail("texture list allocation", e, XR_ERROR_OUT_OF_MEMORY);
+        for (uint32_t i = 0; i < count; ++i) {
+            if (!imgs[i].texture) return fail("missing texture", e, XR_SUCCESS);
+            textures[i] = imgs[i].texture;
+        }
+        g_scImages[e] = textures.release();
+        g_scCount[e] = count;
 
         D3D11_TEXTURE2D_DESC td{};
         td.Width = cacheW;
@@ -6548,10 +6581,14 @@ bool EnsureSwapchains(UINT w, UINT h) {
         td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
         if (FAILED(g_dev11->CreateTexture2D(&td, nullptr, &g_eyeCache[e]))) {
             Log("CreateTexture2D for eyeCache[%d] failed", e);
+            (void)clearStereo();
+            retryAfter = GetTickCount64() + 500;
             return false;
         }
         if (FAILED(g_dev11->CreateRenderTargetView(g_eyeCache[e], nullptr, &g_eyeRTV[e]))) {
             Log("CreateRenderTargetView for eyeRTV[%d] failed", e);
+            (void)clearStereo();
+            retryAfter = GetTickCount64() + 500;
             return false;
         }
     }
