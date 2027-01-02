@@ -23,38 +23,74 @@ struct Runtime {
     }
 };
 inline Runtime rt;
-inline XrResult create(PFN_xrGetInstanceProcAddr get,PFN_xrCreateInstance fn,
-                       const XrInstanceCreateInfo* original,XrInstance* instance,bool enabled=true) {
+// Both the host-enumerated and auto-discovery paths negotiate the same
+// subsets. Never remove an extension the caller supplied in its base request.
+inline unsigned eyeBit(const char* name) {
+    if (!std::strcmp(name, XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME)) return 1u;
+    if (!std::strcmp(name, XR_FB_EYE_TRACKING_SOCIAL_EXTENSION_NAME)) return 2u;
+    return 0u;
+}
+inline XrResult negotiate(PFN_xrGetInstanceProcAddr get, PFN_xrCreateInstance fn,
+                          const XrInstanceCreateInfo& base, XrInstance* out,
+                          unsigned offered, bool legacyBaseRetry) {
     rt={};
     {std::lock_guard<std::mutex> lock(guard);cache={};}
-    if(!enabled||!get)return fn(original,instance);
-    rt.get=get;
-    auto enumerate=rt.proc<PFN_xrEnumerateInstanceExtensionProperties>("xrEnumerateInstanceExtensionProperties");
-    uint32_t count=0;
-    if(!enumerate || enumerate(nullptr,0,&count,nullptr)!=XR_SUCCESS || !count || count>4096)
-        return fn(original,instance);
-    std::vector<XrExtensionProperties> exts(count);
-    for(auto& e:exts)e.type=XR_TYPE_EXTENSION_PROPERTIES;
-    if(enumerate(nullptr,count,&count,exts.data())!=XR_SUCCESS)return fn(original,instance);
-    auto info=*original;
+    unsigned required=0;
     std::vector<const char*> names;
-    for(uint32_t i=0;i<info.enabledExtensionCount;++i)names.push_back(info.enabledExtensionNames[i]);
-    auto enable=[&](const char* name){
-        for(auto n:names)if(!std::strcmp(n,name))return true;
-        for(auto& e:exts)if(!std::strcmp(e.extensionName,name)){names.push_back(name);return true;}
-        return false;
-    };
-    rt.ext=enable(XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME);
-    rt.fb=enable(XR_FB_EYE_TRACKING_SOCIAL_EXTENSION_NAME);
-    info.enabledExtensionNames=names.data();
-    info.enabledExtensionCount=uint32_t(names.size());
-    auto result=fn(&info,instance);
-    if(XR_FAILED(result)&&info.enabledExtensionCount!=original->enabledExtensionCount){
-        rt.ext=rt.fb=false;
-        result=fn(original,instance);
+    for(uint32_t i=0;i<base.enabledExtensionCount;++i){
+        names.push_back(base.enabledExtensionNames[i]);
+        required |= eyeBit(names.back());
     }
-    if(result==XR_SUCCESS)rt.instance=*instance;
-    return result;
+    unsigned optional=offered & ~required;
+    for(unsigned mask : {3u,1u,2u,0u}){
+        if((mask & optional)!=mask)continue;
+        names.resize(base.enabledExtensionCount);
+        if(mask & 1u)names.push_back(XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME);
+        if(mask & 2u)names.push_back(XR_FB_EYE_TRACKING_SOCIAL_EXTENSION_NAME);
+        auto info=base;
+        info.enabledExtensionCount=static_cast<uint32_t>(names.size());
+        info.enabledExtensionNames=names.empty()?nullptr:names.data();
+        XrInstance made{};
+        const auto result=fn(mask?&info:&base,&made);
+        if(result==XR_SUCCESS){
+            *out=made;
+            if(required|mask){
+                rt.get=get;
+                rt.instance=made;
+                rt.ext=((required|mask)&1u)!=0;
+                rt.fb=((required|mask)&2u)!=0;
+            }
+            return result;
+        }
+        if(!mask)return result;
+        if(result!=XR_ERROR_EXTENSION_NOT_PRESENT){
+            // Preserve the automatic adapter's original unmodified fallback
+            // on a generic first failure, without probing more providers.
+            if(!legacyBaseRetry || !XR_FAILED(result) || mask!=optional)return result;
+            optional=0;
+        }
+    }
+    return XR_ERROR_EXTENSION_NOT_PRESENT;
+}
+inline XrResult create(PFN_xrGetInstanceProcAddr get,PFN_xrCreateInstance fn,
+                       const XrInstanceCreateInfo* original,XrInstance* instance,bool enabled=true) {
+    if(!enabled||!get){
+        rt={};
+        {std::lock_guard<std::mutex> lock(guard);cache={};}
+        return fn(original,instance);
+    }
+    Runtime discovery{};
+    discovery.get=get;
+    auto enumerate=discovery.proc<PFN_xrEnumerateInstanceExtensionProperties>("xrEnumerateInstanceExtensionProperties");
+    uint32_t count=0;
+    unsigned offered=0;
+    if(enumerate && enumerate(nullptr,0,&count,nullptr)==XR_SUCCESS && count && count<=4096){
+        std::vector<XrExtensionProperties> exts(count);
+        for(auto& e:exts)e.type=XR_TYPE_EXTENSION_PROPERTIES;
+        if(enumerate(nullptr,count,&count,exts.data())==XR_SUCCESS && count<=exts.size())
+            for(uint32_t i=0;i<count;++i)offered|=eyeBit(exts[i].extensionName);
+    }
+    return negotiate(get,fn,*original,instance,offered,true);
 }
 inline void bind(XrSession session,const XrSessionActionSetsAttachInfo* sets,bool reuse=false,const wchar_t* game=nullptr) {
     // The session owns the spaces and tracker. Rebind before the single action-set attachment.
