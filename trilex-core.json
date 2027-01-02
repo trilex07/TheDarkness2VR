@@ -1,5 +1,5 @@
 {
-  "version": "0.40.0",
+  "version": "0.42.0",
   "sha256_lf": {
     "tx_eye.h": "a2d59aa5b2d04ddbf781dd390182ac16b366bbd1b700ddb8fba9a2bde8e5db3d",
     "tx_eye_status.h": "48ad185ca2f32eed71a0465c6c2740427c751b67107cf3db01b03262d11c422d",
@@ -24,7 +24,7 @@
     "txvr_reach.h": "877fb332923aa05c93e1564e74596365f937e1d32df115112da2179224e930e1",
     "txvr_reload.h": "91633955ddf1ff029436540b4709b646649002472568102569a47b92348de1a1",
     "txvr_reticle.h": "eaacf14c8ef4e653c0be6b28025f5536640344903acd4e38efc32d0538f3e59e",
-    "txvr_room.h": "32083cc6640b8948f948836cc50e9f8b58316a08cde838b3770cb8e972755ec0",
+    "txvr_room.h": "f9f214b0f99c13e5f3eb5dba742f53cfaffa652dd44663688f16109292c02475",
     "txvr_runtime_choice.h": "9061039c1a82604ddba22adc51f49536de2bc54e1b288aad4ecb408e4b929101",
     "txvr_start_reason.h": "98e3065c14d3a7e66438bedf7bee35f8b2082f0b23d62048f8684e057e523f0c",
     "txvr_wheel.h": "6da931581de68558b2325804795e216367680c6ea910745217333f092d8a32b9",

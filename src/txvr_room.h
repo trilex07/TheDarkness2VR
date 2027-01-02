@@ -86,12 +86,16 @@ class RoomFollow {
       active_ = false;
       return false;
     }
-    if (wait_ > 0) {
-      --wait_;
-      return false;
-    }
     const float rx = head_dx - used_x_, rz = head_dz - used_z_;
     const float d = std::hypot(rx, rz);
+    if (wait_ > 0) {
+      --wait_;
+      // Keep throttling into the wall. A new full step at least 60 degrees
+      // away from the blocked request can try its own collision sweep now.
+      if (d < opt_.start_m || rx * blocked_x_ + rz * blocked_z_ > 0.5f * d)
+        return false;
+      wait_ = 0;
+    }
     if (!active_ && d >= opt_.start_m) active_ = true;
     if (!active_ || !(dt_s > 0.0f)) return false;
     const float dt = dt_s < opt_.max_dt_s ? dt_s : opt_.max_dt_s;
@@ -116,6 +120,8 @@ class RoomFollow {
     used_z_ += done_z;
     if ((done_x * step_x + done_z * step_z) / want < opt_.blocked_share * want) {
       active_ = false;
+      blocked_x_ = step_x / want;
+      blocked_z_ = step_z / want;
       wait_ = opt_.blocked_wait;
     }
   }
@@ -127,6 +133,7 @@ class RoomFollow {
   float used_x_ = 0.0f, used_z_ = 0.0f;
   float last_x_ = 0.0f, last_z_ = 0.0f;
   float settled_s_ = 0.0f;
+  float blocked_x_ = 0.0f, blocked_z_ = 0.0f;
   int wait_ = 0;
   uint64_t jumps_ = 0;
 };
