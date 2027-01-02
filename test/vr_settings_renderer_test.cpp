@@ -231,7 +231,14 @@ int main(){
             const auto* px=static_cast<const uint32_t*>(g_vrSettingsRenderer.pixels);
             CHECK(px[171*640+562]==o.dot.pixel(8,8));
         }
-        if(page==12)SaveBitmap(polish?"share-pl.bmp":"share-en.bmp");
+        if(page==12){
+            SaveBitmap(polish?"share-pl.bmp":"share-en.bmp");
+            o.asking=true;o.offer=txvr::controls::Layout{true,true};++o.revision;drawnText.clear();
+            CHECK(RenderVrSettings(quad)==VrSettingsRender::Ready);
+            CHECK(contains(polish?L"zamienione":L"swapped") && !contains((polish?pl:en)[8]));
+            SaveBitmap(polish?"import-pl.bmp":"import-en.bmp");
+            o.asking=false;o.offer.reset();++o.revision;
+        }
         else if(page==11) {
             for(unsigned id=0;id<4;++id){
                 CHECK(o.profiles.select(txvr::profiles::Id(id),o));++o.revision;drawnText.clear();

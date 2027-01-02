@@ -1,6 +1,10 @@
 #include <atomic>
 #include "gaze_share.h"
-#include "txvr_controls_win.h"
+static txvr::controls::LocalProfile DarknessControls(){
+    txvr::controls::LocalProfile profile;
+    profile.init(L"The Darkness II");
+    return profile;
+}
 static std::atomic<unsigned> g_vrCinemaMode{0};
 static std::atomic<bool> g_wristEnabled{false};
 // Settings persist to the same absolute INI selected by LoadConfig. Resource
@@ -37,6 +41,7 @@ static void LoadVrPreferences(const char* ini) {
     o.leftHanded=GetPrivateProfileIntA("VRSettings","LeftHanded",0,ini)==1;
     o.swapSticks=GetPrivateProfileIntA("VRSettings","SwapSticks",0,ini)==1;
     {d2vr_handed::HandMap map;map.leftHanded=o.leftHanded;map.swapSticks=o.swapSticks;g_handed.Start(map);}
+    o.offer=txvr::controls::pendingChange(DarknessControls(),{o.leftHanded,o.swapSticks});
     const unsigned legacyLaser=GetPrivateProfileIntA("VRSettings","WeaponLaser",0,ini)!=0;
     o.weaponLaser=GetPrivateProfileIntA("VRSettings","AimIndicator",legacyLaser,ini);
     if(o.weaponLaser>2)o.weaponLaser=0;
@@ -126,6 +131,41 @@ static void ApplyVrSettingsAction(d2vr_settings::Action action) {
     using namespace d2vr_settings;
     if(action==Action::None)return;
     auto& o=g_vrSettings.Options();const auto previous=o;bool ok=true;
+    if(action==Action::PreviewControls){
+        o.offer=txvr::controls::preview();
+        o.asking=o.manual=o.offer.has_value();
+        o.failed=o.offerFailed=false;
+        o.share=o.asking?Preferences::Share::None:Preferences::Share::NoControls;
+        ++o.revision;
+        g_vrSettings.SuspendSurface();
+        return;
+    }
+    if(action==Action::AcceptControls || action==Action::DeclineControls){
+        if(!o.asking || !o.offer)return;
+        const bool use=action==Action::AcceptControls;
+        if(use){
+            wchar_t ini[MAX_PATH]{};
+            if(!g_activeIni[0] || !MultiByteToWideChar(CP_ACP,0,g_activeIni,-1,ini,MAX_PATH) ||
+               !txvr::controls::saveLayout(ini,L"VRSettings",*o.offer)){
+                o.offerFailed=true;++o.revision;
+                return;
+            }
+            d2vr_handed::HandMap map;
+            map.leftHanded=o.leftHanded=o.offer->left;
+            map.swapSticks=o.swapSticks=o.offer->swap;
+            g_handed.Request(map);
+            o.share=Preferences::Share::Loaded;
+        }
+        if((use || !o.manual) && !DarknessControls().remember(use))
+            Log("[VRSettings] Could not save controls prompt decision");
+        const bool manual=o.manual;
+        o.offer.reset();
+        o.failed=o.asking=o.manual=o.offerFailed=false;
+        ++o.revision;
+        if(manual)g_vrSettings.SuspendSurface();
+        else g_vrSettings.Close();
+        return;
+    }
     using Profile=txvr::profiles::Id;
     auto saveField=[&](const char* key,unsigned value){
         if(o.profiles.active==Profile::Custom)return VrWrite(key,value);
@@ -190,7 +230,8 @@ static void ApplyVrSettingsAction(d2vr_settings::Action action) {
     case Action::DotColor:o.dot.color=(o.dot.color+1)%4;ok=VrWrite("DotColor",o.dot.color);break;
     case Action::ShareControls:{
         const txvr::controls::Layout layout{o.leftHanded,o.swapSticks};
-        ok=txvr::controls::write(txvr::controls::File::Profile,layout.encode());
+        ok=DarknessControls().publish(layout);
+        if(ok)o.offer.reset();
         if(ok)o.share=Preferences::Share::Controls;
         break;
     }
@@ -336,6 +377,7 @@ static void ApplyVrSettingsAction(d2vr_settings::Action action) {
         if(action==Action::CapturePoint){o.page=4;o.calibration={};o.feedback=Preferences::Feedback::None;}
     }
     if(action==Action::LeftHanded || action==Action::SwapSticks) {
+        if(ok)o.offer.reset();
         d2vr_handed::HandMap map;map.leftHanded=o.leftHanded;map.swapSticks=o.swapSticks;
         g_handed.Request(map);
         Log("[VRSettings] LeftHanded=%d SwapSticks=%d saved=%d; applies when all controls are released",

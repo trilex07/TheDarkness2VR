@@ -115,11 +115,24 @@ struct VrSettingsRenderer {
         };
         if(entry) {
             if(!Text(210,24,L"VR settings"))return false;
+        } else if(options.asking && options.offer) {
+            const auto layout=*options.offer;
+            if(!Text(24,18,tr(L"Profil Trilex VR",L"Trilex VR profile")) ||
+               !Text(24,76,tr(L"U\u017cy\u0107 sterowania z tego komputera?",L"Use the controls saved on this PC?")) ||
+               !Text(24,132,layout.left?tr(L"R\u0119ka dominuj\u0105ca: lewa",L"Dominant hand: left"):tr(L"R\u0119ka dominuj\u0105ca: prawa",L"Dominant hand: right")) ||
+               !Text(24,171,layout.swap?tr(L"Ga\u0142ki: zamienione",L"Sticks: swapped"):tr(L"Ga\u0142ki: standardowe",L"Sticks: standard")) ||
+               !button(UseControls,tr(L"Tak, wczytaj",L"Yes, use profile")) ||
+               !button(KeepControls,tr(L"Nie, zostaw obecne",L"No, keep current")) ||
+               !SmallText(24,310,options.offerFailed?
+                   tr(L"B\u0142\u0105d zapisu INI. Spr\u00f3buj ponownie.",L"Could not save the INI. Try again."):
+                   tr(L"Pu\u015b\u0107 przyciski i ga\u0142ki, aby zmieni\u0107 sterowanie.",L"Release buttons and sticks to apply the change.")))return false;
         } else if(options.page==12) {
             using Share=Preferences::Share;
             const auto state=options.share;
             const auto message=options.failed?tr(L"Sprawd\u017a kalibracj\u0119 i zapis pliku.",L"Check your calibration and file permissions."):
-                state==Share::Controls?tr(L"Zapisano sterowanie. Uruchom Killing Floor 3.",L"Controls saved. Start Killing Floor 3."):
+                state==Share::Controls?tr(L"Zapisano sterowanie na tym komputerze.",L"Controls saved on this PC."):
+                state==Share::Loaded?tr(L"Wczytano sterowanie.",L"Controls loaded."):
+                state==Share::NoControls?tr(L"Brak poprawnego profilu sterowania.",L"No valid control profile found.") :
                 state==Share::Missing?tr(L"Brak aktualnych danych wzroku.",L"No fresh gaze data."):
                 state==Share::Unknown?tr(L"Nie rozpoznano modelu gogli.",L"Headset model not recognized."):
                 state==Share::Saved?tr(L"Skopiowano. Uruchom ponownie pozosta\u0142e gry.",L"Copied. Restart the other games."):
@@ -129,7 +142,8 @@ struct VrSettingsRenderer {
                !button(FitBack,tr(L"Powr\u00f3t",L"Back")) ||
                !SmallText(24,81,tr(L"Kalibracja automatycznie zapisuje korekt\u0119 wzroku.",L"Calibration automatically saves your eye tracking correction.")) ||
                !SmallText(24,103,tr(L"Sterowanie zapisz osobno przyciskiem poni\u017cej.",L"Save your control layout separately with the button below.")) ||
-               !button(ShareControlsRect,tr(L"Zapisz sterowanie: r\u0119ka i ga\u0142ki",L"Save controls: handedness and sticks")) ||
+               !button(ShareControlsRect,tr(L"Zapisz sterowanie",L"Save controls")) ||
+               !button(LoadControlsRect,tr(L"Wczytaj sterowanie",L"Load controls")) ||
                !button(ShareSave,tr(L"Kopiuj korekt\u0119",L"Copy correction")) ||
                !button(ShareClear,tr(L"Zeruj korekt\u0119 wzroku",L"Clear shared gaze")) ||
                !SmallText(24,277,message) ||

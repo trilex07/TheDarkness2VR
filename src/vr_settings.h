@@ -13,6 +13,7 @@
 #include "txvr_wrist.h"
 #include "txvr_profiles.h"
 #include "txvr_display.h"
+#include "txvr_control_exchange.h"
 
 namespace d2vr_settings {
 constexpr int Width=640,Height=360;
@@ -49,7 +50,7 @@ enum class Action {None,NisToggle,NisLess,NisMore,Supersample,Voice,Text,HeadRel
     TxrfgFrameGen,TxrfgCrossGpu,DlssToggle,DlssPreset,DlssJitter,TxrfgRestore,
     LeftHanded,SwapSticks,ScreenHeight,ScreenDistance,DotSize,DotBrightness,DotColor,StartCalibration,
     CapturePoint,ResetCalibration,CancelCalibration,FitMinus,FitPlus,FitReset,HolsterMode,ReloadMode,ThrowStyle,ReachGrab,FingerCurl,WristSide,
-    ProfileCustom,ProfileArcade,ProfileHybrid,ProfileSimulation,ProfileReset,ShareGaze,ClearSharedGaze,ShareControls};
+    ProfileCustom,ProfileArcade,ProfileHybrid,ProfileSimulation,ProfileReset,ShareGaze,ClearSharedGaze,ShareControls,PreviewControls,AcceptControls,DeclineControls};
 // Flat menu and cinema screen, in centimetres: height against the eyes, distance from them.
 inline int NextScreenHeight(int cm) {
     constexpr int steps[]={0,-10,-20,-30,-40,20,10};
@@ -80,7 +81,9 @@ struct Preferences : txvr::profiles::Values {
     txvr::hands::Profile fit{};
     unsigned fitRole=1,fitRow=0;
     txvr::Calibration calibration{};
-    enum class Share {None,Saved,Reset,Missing,Unknown,Controls} share=Share::None;
+    enum class Share {None,Saved,Reset,Missing,Unknown,Controls,Loaded,NoControls} share=Share::None;
+    std::optional<txvr::controls::Layout> offer;
+    bool asking=false,manual=false,offerFailed=false;
     enum class Feedback {None,Retry,Restart,Saved,Reset,Missing} feedback=Feedback::None;
     uint64_t revision=1;
 };
@@ -100,7 +103,8 @@ inline Rect FitStep(unsigned row,bool plus){return {plus?532:24,65+int(row)*42,8
 constexpr Rect WristEntry{24,10,174,44},WristToggle{24,75,324,48};
 inline Rect GazeButton(int i){return {24+200*i,230,192,34};}
 constexpr Rect ProfileShareRect{402,295,214,48};
-constexpr Rect ShareControlsRect{24,133,592,52};
+constexpr Rect ShareControlsRect{24,133,292,52},LoadControlsRect{324,133,292,52};
+constexpr Rect UseControls{24,228,292,56},KeepControls{324,228,292,56};
 constexpr Rect ShareSave{24,198,292,52},ShareClear{324,198,292,52};
 constexpr Rect ProfileResetRect{308,10,162,44};
 inline Rect ProfileField(unsigned i){return {24+int(i%2)*300,124+int(i/2)*56,292,48};}
@@ -171,7 +175,13 @@ public:
     const d2vr_menu::Surface& Surface()const{return surface_;}
     const d2vr_menu::Actions& Pointer()const{return pointer_;}
     const d2vr_menu::Aim& Aim()const{return aim_;}
-    void Close(){if(preferences_.page==5){preferences_.page=4;preferences_.calibration={};++preferences_.revision;}open_=entry_=presented_=false;inputFrame_=0;capture_.Reset();navigation_.Reset();pointer_={};}
+    void Close(){
+        if(preferences_.asking){
+            preferences_.offer.reset();
+            preferences_.asking=preferences_.manual=preferences_.offerFailed=false;
+            ++preferences_.revision;
+        }
+        if(preferences_.page==5){preferences_.page=4;preferences_.calibration={};++preferences_.revision;}open_=entry_=presented_=false;inputFrame_=0;capture_.Reset();navigation_.Reset();pointer_={};}
     void SuspendSurface(){presented_=false;inputFrame_=0;capture_.Reset();pointer_={};}
     bool Toggle(const XrPosef& head,XrSpace space) {
         if(open_){Close();return false;}
@@ -225,14 +235,26 @@ public:
             mode=static_cast<d2vr_adaptive::Mode>(i);
     }
     Action InputSettings(const d2vr_menu::Aim& aim) {
+        if(entry_ && preferences_.offer && aim.tracked && aim.menu && aim.frame &&
+           aim.space==surface_.space && !aim.back && aim.trigger<.3f && Toggle(entryHead_,surface_.space)){
+            preferences_.asking=true;
+            ++preferences_.revision;
+            return Action::None;
+        }
         if(!InputPointer(aim))return Action::None;
         if(entry_){Toggle(entryHead_,surface_.space);return Action::None;}
         const auto hit=pointer_.hit;
+        if(preferences_.asking){
+            if(UseControls.Contains(hit.x,hit.y))return Action::AcceptControls;
+            if(KeepControls.Contains(hit.x,hit.y))return Action::DeclineControls;
+            return Action::None;
+        }
         if(preferences_.page==12){
             if(FitBack.Contains(hit.x,hit.y)){
                 preferences_.page=preferences_.shareReturn;++preferences_.revision;return Action::None;
             }
             if(ShareControlsRect.Contains(hit.x,hit.y))return Action::ShareControls;
+            if(LoadControlsRect.Contains(hit.x,hit.y))return Action::PreviewControls;
             if(ShareSave.Contains(hit.x,hit.y))return Action::ShareGaze;
             if(ShareClear.Contains(hit.x,hit.y))return Action::ClearSharedGaze;
             return Action::None;

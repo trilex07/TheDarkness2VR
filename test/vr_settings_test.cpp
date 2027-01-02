@@ -17,6 +17,20 @@ static void AimAt(Panel& panel,int x,int y,float trigger=0,bool back=false) {
     aim.trigger=trigger;aim.back=back;aim.time=aim.frame/90.;
 }
 int main(){
+    {
+        Panel p;p.Options().offer=txvr::controls::Layout{true,true};
+        p.ShowEntry(true,head,space);
+        auto input=[&](int x,int y,float t){AimAt(p,x,y,t);return p.InputSettings(aim);};
+        CHECK(input(80,250,0)==Action::None && p.Options().asking && p.Open());
+        CHECK(input(80,250,1)==Action::None);
+        p.Submitted(true);
+        CHECK(input(80,250,1)==Action::None);
+        CHECK(input(80,250,0)==Action::None);
+        CHECK(input(80,250,1)==Action::AcceptControls);
+        input(420,250,0);CHECK(input(420,250,1)==Action::DeclineControls);
+        input(570,40,0);CHECK(input(570,40,1)==Action::None && p.Open());
+        p.Close();CHECK(!p.Options().asking && !p.Options().offer);
+    }
     // Entry and full panel track the actual rotated/translated native menu.
     {
         Panel p;p.ShowEntry(true,head,space);
@@ -123,6 +137,7 @@ int main(){
     CHECK(click(80,245)==Action::StartCalibration);
     CHECK(click(295,245)==Action::None && settings.Options().page==12);
     CHECK(click(300,152)==Action::ShareControls);
+    CHECK(click(420,152)==Action::PreviewControls);
     CHECK(click(80,225)==Action::ShareGaze && click(485,225)==Action::ClearSharedGaze);
     CHECK(click(530,30)==Action::None && settings.Options().page==4);
     CHECK(click(480,245)==Action::ResetCalibration);

@@ -182,7 +182,34 @@ int main(){
         }
         wchar_t controls[MAX_PATH]{};
         swprintf_s(controls,L"%ls\\Controls.txt",folder);
-        CHECK(DeleteFileW(controls));
+        CHECK(!DarknessControls().pending());
+        wchar_t decisions[MAX_PATH]{};
+        swprintf_s(decisions,L"%ls\\Controls.ini",folder);
+        CHECK(DeleteFileW(decisions));
+        CHECK(VrWrite("LeftHanded",0) && VrWrite("SwapSticks",0) && VrWrite("KeepMe",77));
+        LoadVrPreferences(g_activeIni);
+        CHECK(o.offer && o.offer->left && o.offer->swap);
+        o.asking=true;ApplyVrSettingsAction(Action::DeclineControls);
+        CHECK(!DarknessControls().pending() && !o.asking && !o.leftHanded && !o.swapSticks);
+        ApplyVrSettingsAction(Action::PreviewControls);
+        CHECK(o.asking && o.manual);
+        HANDLE lock=CreateFileA(g_activeIni,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
+        CHECK(lock!=INVALID_HANDLE_VALUE);
+        ApplyVrSettingsAction(Action::AcceptControls);
+        CHECK(o.asking && o.offerFailed && !o.leftHanded && !o.swapSticks);
+        CHECK(GetPrivateProfileIntA("VRSettings","LeftHanded",9,g_activeIni)==0);
+        CloseHandle(lock);
+        ApplyVrSettingsAction(Action::AcceptControls);
+        CHECK(!o.asking && !o.offerFailed && o.leftHanded && o.swapSticks);
+        CHECK(!g_handed.Commit(false) && !g_handed.Current().Bits());
+        CHECK(g_handed.Commit(true) && g_handed.Current().Bits()==3);
+        CHECK(GetPrivateProfileIntA("VRSettings","KeepMe",0,g_activeIni)==77);
+        CHECK(GetPrivateProfileIntA("VRSettings","SwapSticks",0,g_activeIni)==1);
+        CHECK(DeleteFileW(decisions) && DeleteFileW(controls));
+        for(auto key:{"LeftHanded","SwapSticks","KeepMe"})
+            CHECK(WritePrivateProfileStringA("VRSettings",key,nullptr,g_activeIni));
+        ApplyVrSettingsAction(Action::PreviewControls);
+        CHECK(!o.asking && o.share==Share::NoControls);
         CHECK(DeleteFileW(path));
         tracked=false;ApplyVrSettingsAction(Action::ShareGaze);CHECK(o.share==Share::Missing);
         tracked=true;model=txeye::Device::Unknown;ApplyVrSettingsAction(Action::ShareGaze);
@@ -194,6 +221,9 @@ int main(){
         CHECK(o.share==Share::Reset && !txeye::Correction::load(model).enabled);
         CHECK(d2vr_trim::current(model).sx>0);
         CHECK(!_wputenv_s(L"LOCALAPPDATA",old));
+        wchar_t gameDir[MAX_PATH]{};
+        swprintf_s(gameDir,L"%ls\\Darkness2VR",root);
+        RemoveDirectoryW(gameDir);
         CHECK(DeleteFileW(path) && RemoveDirectoryW(folder) && RemoveDirectoryW(root));
         ApplyVrSettingsAction(Action::StartCalibration);ApplyVrSettingsAction(Action::CancelCalibration);
         CHECK(o.page==4 && d2vr_trim::current(model).sx>0);
