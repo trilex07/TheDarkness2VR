@@ -39,6 +39,19 @@ int main() {
         CHECK(r.Choose(two) == two[1].manifest); r.Failed(true, false, 1000); CHECK(r.Choose(two).empty());
     }
     CHECK(!std::wcscmp(xr_start::HeadsetProcess(L"X:\\SteamVR\\STEAMXR_WIN32.json"), L"vrserver.exe") && !xr_start::HeadsetProcess(L"other.json"));
+    CHECK(!std::wcscmp(xr_start::HeadsetProcess(L"C:/a/virtualdesktop-openxr-32.json"), L"VirtualDesktop.Streamer.exe"));
+    {   // The very first attempt: a Quest on Virtual Desktop while the system's default is SteamVR or Meta Link.
+        const std::wstring steam = L"C:\\vr\\steamxr_win32.json", meta = L"C:\\vr\\oculus_openxr_32.json", vd = L"C:\\vr\\virtualdesktop-openxr-32.json";
+        using xr_start::Early;
+        CHECK(Early(steam, false, {{meta, false}, {vd, true}}) == vd && Early(meta, false, {{steam, false}, {vd, true}}) == vd);
+        CHECK(Early(steam, true, {{meta, false}, {vd, true}}).empty());           // SteamVR runs: the player's choice stays
+        CHECK(Early(steam, false, {{meta, false}, {vd, false}}).empty());         // nothing runs: as before
+        CHECK(Early(meta, false, {{vd, true}, {steam, true}}) == steam);          // proof of a headset beats the Streamer
+        CHECK(Early(L"C:\\vr\\other.json", false, {{vd, true}}).empty() && Early(L"", false, {{vd, true}}).empty());
+        Retry r; r.Failed(true, false, 1000);                       // no headset there: back to the default
+        CHECK(r.Choose({{vd, true}}).empty()); r.Failed(true, true, 1000); CHECK(r.Choose({{vd, true}}).empty());
+        r.Failed(true, true, 1000); CHECK(r.Choose({{vd, true}}) == vd);
+    }
     for (const auto& other : xr_start::OtherRuntimes()) std::printf("registered: %ls running=%d\n", wcsrchr(other.manifest.c_str(), L'\\') + 1, other.running);
 
     // Real loader. The fake runtime sits beside this program.

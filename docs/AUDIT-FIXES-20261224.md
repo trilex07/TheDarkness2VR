@@ -1,3 +1,11 @@
+## 2027-01-02 | Core 0.28.0 | OpenXR startup
+
+Use the registered 32-bit Virtual Desktop Streamer runtime if the known
+default is idle and no running compositor takes priority. Preserve an
+external XR_RUNTIME_JSON. Log only the alternate manifest filename.
+The x86 loader test passed with a delayed fake headset. Recovery after
+instance loss remains separate. Headset and in-game validation pending.
+
 # Audit fixes and open problems, 2026-12-24
 
 Source audit of `codex/steam-fg-dlaa-1212` at `3ad05db9f`. Line numbers refer to that commit; the quoted line is the anchor once they move.

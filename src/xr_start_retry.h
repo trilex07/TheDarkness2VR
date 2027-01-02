@@ -1,4 +1,5 @@
 #pragma once
+#include "txvr_runtime_choice.h"
 // When and with which OpenXR runtime the mod tries to reach the headset.
 //
 // The mod used to try once, on the first rendered frame. With SteamVR or Meta Link still starting, or the headset
@@ -62,17 +63,11 @@ private:
     bool runtimeAnswered_ = true, finished_{};
 };
 
-inline bool EndsWith(std::wstring text, const wchar_t* tail) {
-    const std::size_t size = std::wcslen(tail);
-    return text.size() >= size && !_wcsicmp(text.c_str() + text.size() - size, tail);
-}
-// The process that must run for this runtime to have a headset, or null if unknown.
-// OVRServer_x64.exe is a background service that runs without a headset, the Dash does not.
 inline const wchar_t* HeadsetProcess(const std::wstring& manifest) {
-    if (EndsWith(manifest, L"steamxr_win32.json")) return L"vrserver.exe";
-    if (EndsWith(manifest, L"oculus_openxr_32.json")) return L"OculusDash.exe";
-    if (EndsWith(manifest, L"virtualdesktop-openxr-32.json")) return L"VirtualDesktop.Server.exe";
-    return nullptr;
+    return txvr::startup::process(manifest, true);
+}
+inline std::wstring Early(const std::wstring& active, bool running, const std::vector<Runtime>& others) {
+    return txvr::startup::early(active, running, others, true);
 }
 inline bool ProcessRunning(const wchar_t* name) {
     if (!name) return false;
@@ -87,13 +82,16 @@ inline bool ProcessRunning(const wchar_t* name) {
     return found;
 }
 
-// Registered, enabled x86 runtimes other than the active one.
-inline std::vector<Runtime> OtherRuntimes() {
-    std::vector<Runtime> result;
+inline std::wstring ActiveRuntime() {
     wchar_t active[1024]{};
     DWORD size = sizeof(active);
     if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Khronos\\OpenXR\\1", L"ActiveRuntime",
                      RRF_SUBKEY_WOW6432KEY | RRF_RT_REG_SZ, nullptr, active, &size) != ERROR_SUCCESS) active[0] = 0;
+    return active;
+}
+inline std::vector<Runtime> OtherRuntimes(const std::wstring& active = ActiveRuntime()) {
+    std::vector<Runtime> result;
+    DWORD size{};
     HKEY key{};
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Khronos\\OpenXR\\1\\AvailableRuntimes", 0,
                       KEY_QUERY_VALUE | KEY_WOW64_32KEY, &key) != ERROR_SUCCESS) return result;
@@ -103,7 +101,7 @@ inline std::vector<Runtime> OtherRuntimes() {
         size = sizeof(disabled);
         const LSTATUS status = RegEnumValueW(key, i, path, &length, nullptr, &type, reinterpret_cast<BYTE*>(&disabled), &size);
         if (status == ERROR_NO_MORE_ITEMS) break;
-        if (status != ERROR_SUCCESS || type != REG_DWORD || disabled || !length || !_wcsicmp(path, active)) continue;
+        if (status != ERROR_SUCCESS || type != REG_DWORD || disabled || !length || !_wcsicmp(path, active.c_str())) continue;
         if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) continue;
         result.push_back({path, ProcessRunning(HeadsetProcess(path))});
     }
@@ -121,7 +119,9 @@ public:
             foreign_ = GetEnvironmentVariableW(L"XR_RUNTIME_JSON", nullptr, 0) != 0;
         }
         if (foreign_) return {};
-        const std::wstring manifest = retry.Choose(others);
+        const std::wstring active = ActiveRuntime();
+        const std::wstring manifest = retry.Attempts() ? retry.Choose(others)
+            : Early(active, ProcessRunning(HeadsetProcess(active)), others);
         SetEnvironmentVariableW(L"XR_RUNTIME_JSON", manifest.empty() ? nullptr : manifest.c_str());
         return manifest;
     }

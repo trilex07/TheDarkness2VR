@@ -6153,8 +6153,8 @@ bool InitXR() {
 #ifdef D2VR_MATCHED_CAPTURE
     if(g_imagePreservingPresent && (!g_nativeImageGuard.enabled || !g_imagePresent.Ready() || !g_imagePresent.InPresentation())) return false;
 #endif
-    const std::wstring runtimeManifest = g_xrRuntimeSelection.Apply(g_xrStart, g_xrStart.Attempts() ? xr_start::OtherRuntimes() : std::vector<xr_start::Runtime>{});
-    if (!runtimeManifest.empty()) Log("[XRStart] trying another registered runtime: %ls", runtimeManifest.c_str());
+    const std::wstring runtimeManifest = g_xrRuntimeSelection.Apply(g_xrStart, xr_start::OtherRuntimes());
+    if (!runtimeManifest.empty()) Log("[XRStart] trying another registered runtime: %ls", txvr::startup::leaf(runtimeManifest).data());
     const bool refreshAdvertised=g_displayRefresh.Discover(&xrEnumerateInstanceExtensionProperties);
     bool win32ClockAdvertised = false;
     {
